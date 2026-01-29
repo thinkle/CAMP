@@ -24,11 +24,13 @@
 
   let data: PreferenceData | null = null;
   let preferenceMode: PreferenceMode | null = null;
+  let dataWarnings: string[] = [];
 
   const readData = async () => {
     loadingFromSheets = true;
     data = await GoogleAppsScript.readData(keepEmpty);
     preferenceMode = data.preferenceMode;
+    dataWarnings = data.warnings ?? [];
     console.log("CAMP_PREFERENCE_DATA", data);
     loadingFromSheets = false;
   };
@@ -66,6 +68,16 @@
       >
       {#if loadingFromSheets}
         <Progress state="inprogress">Loading data from Google Sheets</Progress>
+      {/if}
+      {#if dataWarnings.length}
+        <div class="warning-block">
+          <b>Data warnings:</b>
+          <ul>
+            {#each dataWarnings as warning}
+              <li>{warning}</li>
+            {/each}
+          </ul>
+        </div>
       {/if}
       {#if data}
         <p class="gray">
@@ -117,6 +129,22 @@
     flex-direction: column;
     gap: 0.25rem;
     align-items: center;
+  }
+  .warning-block {
+    border: 1px solid #b00020;
+    background: #fff5f6;
+    color: #6a0020;
+    padding: 0.5rem;
+    border-radius: 4px;
+    margin: 0.5rem 0;
+    font-size: 0.75rem;
+  }
+  .warning-block ul {
+    margin: 0.25rem 0 0 1rem;
+    padding: 0;
+  }
+  .warning-block li {
+    margin: 0.1rem 0;
   }
   .build {
     font-size: 0.7rem;

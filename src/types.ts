@@ -59,6 +59,7 @@ export type PreferenceData = {
   activities: Activity[];
   preferenceMode: PreferenceMode;
   scoringOptions: ScoringOptions;
+  warnings?: string[];
 };
 
 export type WorkerMessage = {
