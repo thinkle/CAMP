@@ -257,7 +257,9 @@ const runHarness = async () => {
       dump.activities,
       scoringOptions
     );
-    console.log(`Loaded data dump (${dump.studentPreferences.length} students).`);
+    console.log(
+      `Loaded data dump (${dump.studentPreferences.length} students).`
+    );
     reportImprove(seeds, prefs, dump.activities, scoringOptions);
     runGA(
       "Random merge",
@@ -315,7 +317,6 @@ const runHarness = async () => {
       dump.activities,
       scoringOptions
     );
-    return;
   }
 
   const scenarios = [
