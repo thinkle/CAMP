@@ -74,8 +74,11 @@ export function readData(keepEmpty = false): PreferenceData {
 
     const capacity = Number(capacityValue) || 0;
     const minSize = Number(minSizeValue) || 0;
-    activities.push({ activity: String(activityName), capacity, minSize });
+    const activity = String(activityName).trim();
+    if (!activity) break;
+    activities.push({ activity, capacity, minSize });
   }
+  const validActivities = new Set(activities.map((a) => a.activity));
 
   // --------------------------------------
   // 2. Read and parse data from Preferences sheet
@@ -134,9 +137,19 @@ export function readData(keepEmpty = false): PreferenceData {
   const preferenceStartIndex = (() => {
     const activityPrefix = activityColumnName.toLowerCase();
     const peerPrefix = peerColumnName.toLowerCase();
-    const idx = normalizedHeaders.findIndex((cell) => {
+    const preferenceHeaderPattern = /^(activity\s*(preference)?|peer)\s*\d+/i;
+    const idx = normalizedHeaders.findIndex((cell, index) => {
+      if (!cell) return false;
+      if (index < STARTER_COLS.length) return false;
       const value = cell.toLowerCase();
-      return value.startsWith(activityPrefix) || value.startsWith(peerPrefix);
+      if (preferenceHeaderPattern.test(value)) {
+        return true;
+      }
+      return (
+        (value.startsWith(activityPrefix) ||
+          value.startsWith(peerPrefix)) &&
+        /\d/.test(value)
+      );
     });
     if (idx === -1) {
       warn(
@@ -144,11 +157,24 @@ export function readData(keepEmpty = false): PreferenceData {
       );
       return STARTER_COLS.length;
     }
+    warn(
+      `readData: using preference columns starting at col ${idx + 1} (${normalizedHeaders[idx]})`
+    );
     return idx;
   })();
 
   let studentPreferences: StudentPreferences[] = [];
   let sawActivityPreferenceColumn = false;
+  let invalidPeerCount = 0;
+  let invalidActivityCount = 0;
+  const invalidPeers = new Set<string>();
+  const invalidActivities = new Set<string>();
+  const invalidPeerDetails: string[] = [];
+  const invalidActivityDetails: string[] = [];
+  const peerMetaByStudent = new Map<
+    string,
+    { peer: string; row: number; col: number; header: string }[]
+  >();
 
   // Start reading from row 2 (index = 1)
   for (let row = 1; row < prefValues.length; row++) {
@@ -159,11 +185,16 @@ export function readData(keepEmpty = false): PreferenceData {
       // Reached an empty row—assume end of data
       break;
     }
+    const identifierValue = String(identifier).trim();
 
     const override =
       overrideColumnIndex === undefined
         ? null
         : thisRow[overrideColumnIndex]; // this is the "override" column which will just force the student into this activity
+    const overrideValue =
+      override === null || override === undefined
+        ? null
+        : String(override).trim();
 
     // Initialize preference arrays
     const activityPrefs: ActivityPreference[] = [];
@@ -188,9 +219,17 @@ export function readData(keepEmpty = false): PreferenceData {
       const preferenceName = thisRow[colIndex];
       const weightValue = thisRow[colIndex + 1];
       const weight = Number(weightValue) || 0;
+      const headerLabel =
+        typeof nameHeader === "string" ? nameHeader.trim() : "";
+      const preferenceValue =
+        preferenceName === null || preferenceName === undefined
+          ? ""
+          : typeof preferenceName === "string"
+            ? preferenceName.trim()
+            : String(preferenceName).trim();
 
       // If there's a blank name, no need to push an empty preference
-      if (!preferenceName) {
+      if (!preferenceValue) {
         colIndex += 2;
         continue;
       }
@@ -199,28 +238,44 @@ export function readData(keepEmpty = false): PreferenceData {
       if (
         typeof nameHeader === "string" &&
         nameHeader.toLowerCase().includes("peer") &&
-        preferenceName
+        preferenceValue
       ) {
         // It's a peer preference
-        peerPrefs.push({ peer: String(preferenceName), weight });
+        peerPrefs.push({ peer: preferenceValue, weight });
+        const metaList = peerMetaByStudent.get(identifierValue) ?? [];
+        metaList.push({
+          peer: preferenceValue,
+          row: row + 1,
+          col: colIndex + 1,
+          header: headerLabel,
+        });
+        peerMetaByStudent.set(identifierValue, metaList);
       } else if (preferenceName) {
         // Otherwise, treat it as an activity preference
         sawActivityPreferenceColumn = true;
-        activityPrefs.push({ activity: String(preferenceName), weight });
+        if (!validActivities.has(preferenceValue)) {
+          invalidActivityCount += 1;
+          invalidActivities.add(preferenceValue);
+          invalidActivityDetails.push(
+            `row ${row + 1}, col ${colIndex + 1} (${headerLabel || "?"}): "${preferenceValue}"`
+          );
+        } else {
+          activityPrefs.push({ activity: preferenceValue, weight });
+        }
       }
 
       colIndex += 2; // Move to the next preference pair
     }
 
-    if (override) {
+    if (overrideValue) {
       studentPreferences.push({
-        identifier: String(identifier),
-        activity: [{ activity: String(override), weight: 1000 }],
+        identifier: identifierValue,
+        activity: [{ activity: overrideValue, weight: 1000 }],
         peer: peerPrefs,
       });
     } else {
       studentPreferences.push({
-        identifier: String(identifier),
+        identifier: identifierValue,
         activity: activityPrefs,
         peer: peerPrefs,
       });
@@ -240,23 +295,27 @@ export function readData(keepEmpty = false): PreferenceData {
   // Now since we may have removed students, we may have preferences for non-existent peers.
   // Let's remove them...
   const validIdentifiers = new Set(studentPreferences.map((s) => s.identifier));
-  let invalidPeerCount = 0;
-  const invalidPeers = new Set<string>();
   for (let student of studentPreferences) {
-    const originalLength = student.peer.length;
-    student.peer = student.peer.filter((p) => {
-      const isValid = validIdentifiers.has(p.peer);
-      if (!isValid && p.peer) {
-        invalidPeers.add(String(p.peer));
+    const metaList = peerMetaByStudent.get(student.identifier) ?? [];
+    const nextPeers: PeerPreference[] = [];
+    for (let i = 0; i < student.peer.length; i++) {
+      const pref = student.peer[i];
+      const isValid = validIdentifiers.has(pref.peer);
+      if (!isValid && pref.peer) {
+        invalidPeerCount += 1;
+        invalidPeers.add(String(pref.peer));
+        const meta = metaList[i];
+        if (meta) {
+          invalidPeerDetails.push(
+            `row ${meta.row}, col ${meta.col} (${meta.header || "?"}): "${meta.peer}"`
+          );
+        }
+      } else {
+        nextPeers.push(pref);
       }
-      return isValid;
-    });
-    invalidPeerCount += originalLength - student.peer.length;
+    }
+    student.peer = nextPeers;
   }
-
-  const validActivities = new Set(activities.map((a) => a.activity));
-  let invalidActivityCount = 0;
-  const invalidActivities = new Set<string>();
   for (let student of studentPreferences) {
     const originalLength = student.activity.length;
     student.activity = student.activity.filter((a) => {
@@ -284,6 +343,12 @@ export function readData(keepEmpty = false): PreferenceData {
           peerList.length > maxList ? `(+${peerList.length - maxList} more)` : "",
         ].filter(Boolean)
       );
+      if (invalidPeerDetails.length > 0) {
+        warn(
+          "readData: invalid peers (examples)",
+          invalidPeerDetails.slice(0, maxList)
+        );
+      }
     }
     if (invalidActivityCount > 0) {
       warn(
@@ -295,6 +360,12 @@ export function readData(keepEmpty = false): PreferenceData {
             : "",
         ].filter(Boolean)
       );
+      if (invalidActivityDetails.length > 0) {
+        warn(
+          "readData: invalid activities (examples)",
+          invalidActivityDetails.slice(0, maxList)
+        );
+      }
     }
   }
 

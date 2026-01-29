@@ -35,9 +35,11 @@ export const pruneActivitiesByTopChoice = (
 
   const topChoiceCounts = new Map<string, number>();
   const weightTotals = new Map<string, number>();
+  const demandCounts = new Map<string, number>();
   for (const activity of activities) {
     topChoiceCounts.set(activity.activity, 0);
     weightTotals.set(activity.activity, 0);
+    demandCounts.set(activity.activity, 0);
   }
 
   for (const student of prefs) {
@@ -51,6 +53,12 @@ export const pruneActivitiesByTopChoice = (
         pref.activity,
         (weightTotals.get(pref.activity) || 0) + pref.weight
       );
+      if (pref.weight > 0) {
+        demandCounts.set(
+          pref.activity,
+          (demandCounts.get(pref.activity) || 0) + 1
+        );
+      }
     }
     if (!Number.isFinite(maxWeight)) {
       continue;
@@ -101,6 +109,45 @@ export const pruneActivitiesByTopChoice = (
         break;
       }
     }
+  }
+
+  // Min-size-aware pruning: close activities that can't reach min size
+  // as long as remaining capacity still covers all students.
+  if (openActivities.length > 0) {
+    let currentCapacity = openActivities.reduce(
+      (sum, a) => sum + a.capacity,
+      0
+    );
+    const sortedByDemand = openActivities
+      .slice()
+      .sort((a, b) => {
+        const demandA = demandCounts.get(a.activity) || 0;
+        const demandB = demandCounts.get(b.activity) || 0;
+        if (demandA !== demandB) {
+          return demandA - demandB;
+        }
+        return a.activity.localeCompare(b.activity);
+      });
+
+    const openSet = new Set(openActivities.map((a) => a.activity));
+    for (const activity of sortedByDemand) {
+      const minSize = activity.minSize ?? 0;
+      if (minSize <= 0) {
+        continue;
+      }
+      const demand = demandCounts.get(activity.activity) || 0;
+      if (demand >= minSize) {
+        continue;
+      }
+      if (currentCapacity - activity.capacity >= prefs.length) {
+        openSet.delete(activity.activity);
+        currentCapacity -= activity.capacity;
+      }
+    }
+
+    openActivities = activities.filter((activity) =>
+      openSet.has(activity.activity)
+    );
   }
 
   const openSet = new Set(openActivities.map((a) => a.activity));

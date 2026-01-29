@@ -12,8 +12,17 @@ import { repairSchedule } from "../scheduler/hillclimbing/repairSchedule";
 import { withPrunedActivities } from "../scheduler/heuristics/pruneThenHeuristic";
 import { assignByActivity } from "../scheduler/heuristics/activityFirstHeuristic";
 import { assignByMostConstrained } from "../scheduler/heuristics/mostConstrainedHeuristic";
+import {
+  assignByMostConstrainedRespectMins,
+  assignByPeerFirstRespectMins,
+  assignMutualPeerFirstRespectMins,
+  assignFindAFriendRespectMins,
+} from "../scheduler/heuristics/mostConstrainedRespectMins";
 import { assignByPriority } from "../scheduler/heuristics/assignByPriority";
 import { assignByPeer } from "../scheduler/heuristics/peerFirstHeuristic";
+import { assignByDemand } from "../scheduler/heuristics/demandFirstHeuristic";
+import { assignByCompetitiveDemand } from "../scheduler/heuristics/competitiveDemandHeuristic";
+import { assignByActivityWithPeerSwaps } from "../scheduler/heuristics/activityFirstPeerSwapHeuristic";
 import {
   mergeSchedulesRandom,
   mergeSchedulesSmart,
@@ -105,8 +114,27 @@ const buildSeeds = (
   const heuristics = [
     { name: "Activity First", fn: assignByActivity },
     { name: "Peer First", fn: assignByPeer },
+    { name: "Demand First", fn: assignByDemand },
+    { name: "Competitive Demand", fn: assignByCompetitiveDemand },
+    { name: "Activity First + Peer Swaps", fn: assignByActivityWithPeerSwaps },
     { name: "Priority", fn: assignByPriority },
     { name: "Most Constrained", fn: assignByMostConstrained },
+    {
+      name: "Most Constrained Respect Mins",
+      fn: assignByMostConstrainedRespectMins,
+    },
+    {
+      name: "Peer First Respect Mins",
+      fn: assignByPeerFirstRespectMins,
+    },
+    {
+      name: "Mutual Peer First Respect Mins",
+      fn: assignMutualPeerFirstRespectMins,
+    },
+    {
+      name: "Find a Friend Respect Mins",
+      fn: assignFindAFriendRespectMins,
+    },
     {
       name: "Prune Then Activity First",
       fn: withPrunedActivities(assignByActivity),
@@ -118,6 +146,22 @@ const buildSeeds = (
     {
       name: "Prune Then Most Constrained",
       fn: withPrunedActivities(assignByMostConstrained),
+    },
+    {
+      name: "Prune Then Most Constrained Respect Mins",
+      fn: withPrunedActivities(assignByMostConstrainedRespectMins),
+    },
+    {
+      name: "Prune Then Demand First",
+      fn: withPrunedActivities(assignByDemand),
+    },
+    {
+      name: "Prune Then Competitive Demand",
+      fn: withPrunedActivities(assignByCompetitiveDemand),
+    },
+    {
+      name: "Prune Then Activity First + Peer Swaps",
+      fn: withPrunedActivities(assignByActivityWithPeerSwaps),
     },
   ];
 

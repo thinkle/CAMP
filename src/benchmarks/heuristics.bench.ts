@@ -1,4 +1,6 @@
 import { describe, test } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import {
   activityOnlyScenario,
   peerOnlyScenario,
@@ -7,23 +9,41 @@ import {
   forbiddenPairingsScenario,
 } from "../testing/scenarios";
 import type { BenchmarkScenario } from "../testing/scenarios";
-import { scoreSchedule, validateSchedule } from "../scheduler/scoring/scoreSchedule";
+import {
+  scoreSchedule,
+  validateSchedule,
+  MinimumSizeError,
+  CapacityError,
+} from "../scheduler/scoring/scoreSchedule";
 import { assignByActivity } from "../scheduler/heuristics/activityFirstHeuristic";
 import { assignByPeer } from "../scheduler/heuristics/peerFirstHeuristic";
 import { assignMutualPeersFirst } from "../scheduler/heuristics/mutualPeerFirstHeuristic";
 import { assignFindAFriend } from "../scheduler/heuristics/findAFriendHeuristic";
 import { assignByPriority } from "../scheduler/heuristics/assignByPriority";
 import { assignByMostConstrained } from "../scheduler/heuristics/mostConstrainedHeuristic";
+import {
+  assignByMostConstrainedRespectMins,
+  assignByPeerFirstRespectMins,
+  assignMutualPeerFirstRespectMins,
+  assignFindAFriendRespectMins,
+} from "../scheduler/heuristics/mostConstrainedRespectMins";
+import { assignByDemand } from "../scheduler/heuristics/demandFirstHeuristic";
+import { assignByCompetitiveDemand } from "../scheduler/heuristics/competitiveDemandHeuristic";
+import { assignByActivityWithPeerSwaps } from "../scheduler/heuristics/activityFirstPeerSwapHeuristic";
 import { assignByCohorts } from "../scheduler/heuristics/assignByCohorts";
 import { assignAvoidForbidden } from "../scheduler/heuristics/forbiddenAwareHeuristic";
 import { assignPenaltyFirst } from "../scheduler/heuristics/penaltyFirstHeuristic";
 import { improveSchedule } from "../scheduler/hillclimbing/improveSchedule";
+import { repairSchedule } from "../scheduler/hillclimbing/repairSchedule";
+import { healMinimumSize } from "../scheduler/utils/healMinimumSize";
+import { withPrunedActivities } from "../scheduler/heuristics/pruneThenHeuristic";
 import type {
   Activity,
   Schedule,
   StudentPreferences,
   ScoringOptions,
 } from "../types";
+import type { PreferenceData } from "../types";
 
 const SCENARIOS: BenchmarkScenario[] = [
   activityOnlyScenario(),
@@ -33,11 +53,80 @@ const SCENARIOS: BenchmarkScenario[] = [
   forbiddenPairingsScenario(),
 ];
 
+const normalizePreferences = (
+  prefs: StudentPreferences[],
+  activities: Activity[]
+): StudentPreferences[] => {
+  const activitySet = new Set(activities.map((a) => a.activity));
+  const studentIds = new Set(prefs.map((p) => p.identifier));
+
+  return prefs.map((pref) => {
+    const activity = pref.activity
+      .filter(
+        (a) =>
+          Boolean(a.activity) &&
+          a.activity !== "#N/A" &&
+          activitySet.has(a.activity)
+      )
+      .map((a) => ({ activity: a.activity, weight: a.weight }));
+    const peer = pref.peer
+      .filter((p) => Boolean(p.peer) && studentIds.has(p.peer))
+      .map((p) => ({ peer: p.peer, weight: p.weight }));
+
+    return {
+      identifier: pref.identifier,
+      activity,
+      peer,
+    };
+  });
+};
+
+const loadDataDump = (): PreferenceData | null => {
+  const dumpPath = path.resolve(process.cwd(), "data-dump.js");
+  if (!fs.existsSync(dumpPath)) {
+    return null;
+  }
+  const raw = fs.readFileSync(dumpPath, "utf-8");
+  const cleaned = raw.replace(/^\uFEFF/, "").trim();
+  const stripped = cleaned
+    .replace(/^export\s+default\s+/i, "")
+    .replace(/;?\s*$/, "")
+    .trim();
+  try {
+    return JSON.parse(stripped) as PreferenceData;
+  } catch (err) {
+    console.warn("heuristics.bench: Unable to parse data-dump.js", err);
+    return null;
+  }
+};
+
+const dump = loadDataDump();
+if (dump) {
+  const scoringOptions = dump.scoringOptions ?? DEFAULT_SCORING_OPTIONS;
+  SCENARIOS.unshift({
+    name: "Data Dump",
+    activities: dump.activities,
+    studentPreferences: normalizePreferences(
+      dump.studentPreferences,
+      dump.activities
+    ),
+    scoring: scoringOptions,
+  });
+}
+
 const heuristics: Record<
   string,
-  (prefs: StudentPreferences[], activities: Activity[]) => Schedule
+  (
+    prefs: StudentPreferences[],
+    activities: Activity[],
+    scoringOptions?: ScoringOptions
+  ) => Schedule
 > = {
   "Most Constrained": assignByMostConstrained,
+  "Most Constrained Respect Mins": assignByMostConstrainedRespectMins,
+  "Peer First Respect Mins": assignByPeerFirstRespectMins,
+  "Mutual Peer First Respect Mins": assignMutualPeerFirstRespectMins,
+  "Find a Friend Respect Mins": assignFindAFriendRespectMins,
   "Activity First": assignByActivity,
   "Peer First": assignByPeer,
   "Mutual Peer First": assignMutualPeersFirst,
@@ -45,12 +134,31 @@ const heuristics: Record<
   "Avoid Forbidden": assignAvoidForbidden,
   "Penalty First": assignPenaltyFirst,
   Priority: assignByPriority,
+  "Demand First": assignByDemand,
+  "Competitive Demand": assignByCompetitiveDemand,
+  "Activity First + Peer Swaps": assignByActivityWithPeerSwaps,
   "Cohort Min Size": (prefs, activities) =>
     assignByCohorts(
       prefs,
       activities,
       Math.min(...activities.map((a) => a.capacity))
     ),
+  "Prune Then Most Constrained": withPrunedActivities(assignByMostConstrained),
+  "Prune Then Activity First": withPrunedActivities(assignByActivity),
+  "Prune Then Peer First": withPrunedActivities(assignByPeer),
+  "Prune Then Mutual Peer First": withPrunedActivities(assignMutualPeersFirst),
+  "Prune Then Find a Friend": withPrunedActivities(assignFindAFriend),
+  "Prune Then Avoid Forbidden": withPrunedActivities(assignAvoidForbidden),
+  "Prune Then Penalty First": withPrunedActivities(assignPenaltyFirst),
+  "Prune Then Priority": withPrunedActivities(assignByPriority),
+  "Prune Then Demand First": withPrunedActivities(assignByDemand),
+  "Prune Then Competitive Demand": withPrunedActivities(assignByCompetitiveDemand),
+  "Prune Then Activity First + Peer Swaps": withPrunedActivities(
+    assignByActivityWithPeerSwaps
+  ),
+  "Prune Then Most Constrained Respect Mins": withPrunedActivities(
+    assignByMostConstrainedRespectMins
+  ),
 };
 
 type Metrics = {
@@ -129,11 +237,65 @@ const runScenarioVariant = (
   const rows: Record<string, Metrics> = {};
   for (const [name, heuristic] of Object.entries(heuristics)) {
     try {
-      const schedule = heuristic(scenario.studentPreferences, scenario.activities);
-      const validation = validateSchedule(schedule, scenario.activities);
+      let schedule = heuristic(
+        scenario.studentPreferences,
+        scenario.activities,
+        scoringOptions
+      );
+      let validation = validateSchedule(schedule, scenario.activities);
+      if (validation === CapacityError) {
+        try {
+          schedule = repairSchedule(
+            schedule,
+            scenario.studentPreferences,
+            scenario.activities
+          );
+        } catch (err) {
+          // fall through
+        }
+      }
+      const healed = healMinimumSize(
+        schedule,
+        scenario.studentPreferences,
+        scenario.activities
+      );
+      if (healed) {
+        schedule = healed;
+      }
+      validation = validateSchedule(schedule, scenario.activities);
+      if (validation === CapacityError) {
+        try {
+          schedule = repairSchedule(
+            schedule,
+            scenario.studentPreferences,
+            scenario.activities
+          );
+        } catch (err) {
+          // fall through
+        }
+        validation = validateSchedule(schedule, scenario.activities);
+      }
+      if (validation === MinimumSizeError) {
+        const healedAgain = healMinimumSize(
+          schedule,
+          scenario.studentPreferences,
+          scenario.activities
+        );
+        if (healedAgain) {
+          schedule = healedAgain;
+          validation = validateSchedule(schedule, scenario.activities);
+        }
+      }
       if (validation) {
-        console.warn(`${scenario.name} [${variantName}]/${name} invalid: ${validation}`);
-        rows[name] = { score: Number.NEGATIVE_INFINITY, zeroPeers: NaN, zeroActivities: NaN };
+        console.warn(
+          `${scenario.name} [${variantName}]/${name} invalid: ${validation}`
+        );
+        rows[name] = {
+          score: Number.NEGATIVE_INFINITY,
+          zeroPeers: NaN,
+          zeroActivities: NaN,
+          forbiddenPairs: NaN,
+        };
         continue;
       }
       const improved = improveSchedule(
@@ -164,7 +326,7 @@ describe("heuristic benchmarks", () => {
   for (const scenario of SCENARIOS) {
     test(
       scenario.name,
-      { timeout: 20000 },
+      { timeout: 40000 },
       () => {
         const variants = scenario.scoringVariants ?? [
           { name: "Default", scoring: scenario.scoring },

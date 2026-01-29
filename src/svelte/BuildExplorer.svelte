@@ -30,10 +30,7 @@
   export let data: PreferenceData | null = null;
   export let bestSchedule: ScheduleInfo;
   export let schedules: ScheduleInfo[] = [];
-  export let scheduleView: ScheduleInfo[] = [
-    bestSchedule,
-    ...schedules.slice(0, 4),
-  ];
+  export let scheduleView: ScheduleInfo[] = [];
   export let onEvolve: (scheduleSet) => void;
   export let onImprove: (schedule) => void;
   export let onWrite: (schedule) => void;
@@ -149,8 +146,8 @@
   $: differenceGrid = calculateDifferenceGrid(scheduleView);
   let bestLabel = "⭐";
   let labels = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-  let checked = [];
-  let lastChecked = null;
+  let checked: string[] = [];
+  let lastChecked: string | null = null;
 
   function toggleSchedule(id) {
     if (checked.indexOf(id) > -1) {
@@ -163,6 +160,24 @@
   }
 
   let mode: "clusters" | "schedules" = "schedules";
+  let lastCheckedSchedule: ScheduleInfo | undefined;
+  $: lastCheckedSchedule =
+    lastChecked && schedules
+      ? schedules.find(({ id }) => id === lastChecked)
+      : undefined;
+  $: if (schedules) {
+    const idSet = new Set(schedules.map((s) => s.id));
+    const nextChecked = checked.filter((id) => idSet.has(id));
+    if (nextChecked.length !== checked.length) {
+      checked = nextChecked;
+    }
+    if (lastChecked && !idSet.has(lastChecked)) {
+      lastChecked = nextChecked.length ? nextChecked[nextChecked.length - 1] : null;
+    }
+    if (sortMode === "cluster" && (!clusters || clusters.length === 0)) {
+      sortMode = "best";
+    }
+  }
 </script>
 
 <TabBar>
@@ -193,15 +208,18 @@
         {:else}
           <span>Last</span>
         {/if}
-        ({schedules.find(({ id }) => id === lastChecked).score})
+        {#if lastCheckedSchedule}
+          ({lastCheckedSchedule.score})
+        {/if}
       </span>
       <Button
-        on:click={() =>
-          onImprove(schedules.find(({ id }) => id === lastChecked))}
+        disabled={!lastCheckedSchedule}
+        on:click={() => lastCheckedSchedule && onImprove(lastCheckedSchedule)}
         >Improve</Button
       >
       <Button
-        on:click={() => onWrite(schedules.find(({ id }) => id === lastChecked))}
+        disabled={!lastCheckedSchedule}
+        on:click={() => lastCheckedSchedule && onWrite(lastCheckedSchedule)}
         >Write to Sheet</Button
       >
     </Bar>

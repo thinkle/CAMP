@@ -20,6 +20,15 @@ import { createScheduleInfo } from "./scheduleInfo";
 import { assignByMostConstrained } from "../heuristics/mostConstrainedHeuristic";
 import { healMinimumSize } from "../utils/healMinimumSize";
 import { withPrunedActivities } from "../heuristics/pruneThenHeuristic";
+import { assignByDemand } from "../heuristics/demandFirstHeuristic";
+import { assignByCompetitiveDemand } from "../heuristics/competitiveDemandHeuristic";
+import { assignByActivityWithPeerSwaps } from "../heuristics/activityFirstPeerSwapHeuristic";
+import {
+  assignByMostConstrainedRespectMins,
+  assignByPeerFirstRespectMins,
+  assignMutualPeerFirstRespectMins,
+  assignFindAFriendRespectMins,
+} from "../heuristics/mostConstrainedRespectMins";
 
 let schedules: ScheduleInfo[] = [];
 let activities: Activity[] = [];
@@ -94,6 +103,16 @@ const assignByThreesPruned = withPrunedActivities(assignByThrees);
 const assignByFivesPruned = withPrunedActivities(assignByFives);
 const assignByTensPruned = withPrunedActivities(assignByTens);
 const assignByTwentiesPruned = withPrunedActivities(assignByTwenties);
+const assignByDemandPruned = withPrunedActivities(assignByDemand);
+const assignByCompetitiveDemandPruned = withPrunedActivities(
+  assignByCompetitiveDemand
+);
+const assignByActivityWithPeerSwapsPruned = withPrunedActivities(
+  assignByActivityWithPeerSwaps
+);
+const assignByMostConstrainedRespectMinsPruned = withPrunedActivities(
+  assignByMostConstrainedRespectMins
+);
 
 const assignFunctions = [
   assignByMostConstrained,
@@ -110,6 +129,13 @@ const assignFunctions = [
   assignByFives,
   assignByTens,
   assignByTwenties,
+  assignByDemand,
+  assignByCompetitiveDemand,
+  assignByActivityWithPeerSwaps,
+  assignByMostConstrainedRespectMins,
+  assignByPeerFirstRespectMins,
+  assignMutualPeerFirstRespectMins,
+  assignFindAFriendRespectMins,
   assignByMostConstrainedPruned,
   assignByActivityPruned,
   assignByPeerPruned,
@@ -124,6 +150,10 @@ const assignFunctions = [
   assignByFivesPruned,
   assignByTensPruned,
   assignByTwentiesPruned,
+  assignByDemandPruned,
+  assignByCompetitiveDemandPruned,
+  assignByActivityWithPeerSwapsPruned,
+  assignByMostConstrainedRespectMinsPruned,
 ];
 
 export const algNames = [
@@ -141,6 +171,13 @@ export const algNames = [
   "Fives",
   "Tens",
   "Twenties",
+  "Demand First",
+  "Competitive Demand",
+  "Activity First + Peer Swaps",
+  "Most Constrained Respect Mins",
+  "Peer First Respect Mins",
+  "Mutual Peer First Respect Mins",
+  "Find a Friend Respect Mins",
   "Prune Then Most Constrained",
   "Prune Then Activity First",
   "Prune Then Peer First",
@@ -155,6 +192,10 @@ export const algNames = [
   "Prune Then Fives",
   "Prune Then Tens",
   "Prune Then Twenties",
+  "Prune Then Demand First",
+  "Prune Then Competitive Demand",
+  "Prune Then Activity First + Peer Swaps",
+  "Prune Then Most Constrained Respect Mins",
 ];
 const nameToFunction = {
   "Most Constrained": assignByMostConstrained,
@@ -171,6 +212,13 @@ const nameToFunction = {
   Fives: assignByFives,
   Tens: assignByTens,
   Twenties: assignByTwenties,
+  "Demand First": assignByDemand,
+  "Competitive Demand": assignByCompetitiveDemand,
+  "Activity First + Peer Swaps": assignByActivityWithPeerSwaps,
+  "Most Constrained Respect Mins": assignByMostConstrainedRespectMins,
+  "Peer First Respect Mins": assignByPeerFirstRespectMins,
+  "Mutual Peer First Respect Mins": assignMutualPeerFirstRespectMins,
+  "Find a Friend Respect Mins": assignFindAFriendRespectMins,
   "Prune Then Most Constrained": assignByMostConstrainedPruned,
   "Prune Then Activity First": assignByActivityPruned,
   "Prune Then Peer First": assignByPeerPruned,
@@ -185,6 +233,11 @@ const nameToFunction = {
   "Prune Then Fives": assignByFivesPruned,
   "Prune Then Tens": assignByTensPruned,
   "Prune Then Twenties": assignByTwentiesPruned,
+  "Prune Then Demand First": assignByDemandPruned,
+  "Prune Then Competitive Demand": assignByCompetitiveDemandPruned,
+  "Prune Then Activity First + Peer Swaps": assignByActivityWithPeerSwapsPruned,
+  "Prune Then Most Constrained Respect Mins":
+    assignByMostConstrainedRespectMinsPruned,
 };
 const functionsToName = new Map();
 for (let k in nameToFunction) {
