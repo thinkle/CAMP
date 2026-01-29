@@ -36,6 +36,10 @@ export function writeSchedule(schedule: Schedule) {
     if (!id) continue;
     rowIndexById.set(String(id), i);
   }
+  for (let i = 0; i < idValues.length; i++) {
+    assignmentValues[i][0] = "";
+    computedScoreValues[i][0] = "";
+  }
 
   const { studentPreferences, activities, scoringOptions } = readData(true);
   const scheduledIds = new Set(schedule.map((assignment) => assignment.student));

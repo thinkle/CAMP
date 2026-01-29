@@ -25,12 +25,61 @@
   let data: PreferenceData | null = null;
   let preferenceMode: PreferenceMode | null = null;
   let dataWarnings: string[] = [];
+  let warningItems: { id: string; message: string; details: string[] }[] = [];
+  let dismissedWarnings = new Set<string>();
+
+  const buildWarningItems = (warnings: string[]) => {
+    const items: { id: string; message: string; details: string[] }[] = [];
+    let counter = 0;
+    for (const warning of warnings) {
+      const trimmed = warning.trim();
+      if (!trimmed) {
+        continue;
+      }
+      const exampleMatch = trimmed.match(/^(.*)\\s*\\(examples\\)\\s*(.*)$/i);
+      if (exampleMatch) {
+        const prefix = exampleMatch[1].trim();
+        const detail = exampleMatch[2].trim();
+        let targetIndex = -1;
+        for (let i = items.length - 1; i >= 0; i--) {
+          if (items[i].message.startsWith(prefix)) {
+            targetIndex = i;
+            break;
+          }
+        }
+        if (targetIndex === -1) {
+          items.push({
+            id: `warning-${counter++}`,
+            message: prefix,
+            details: detail ? [detail] : [],
+          });
+        } else if (detail) {
+          items[targetIndex].details.push(detail);
+        }
+        continue;
+      }
+      items.push({
+        id: `warning-${counter++}`,
+        message: trimmed,
+        details: [],
+      });
+    }
+    return items;
+  };
+
+  const dismissWarning = (id: string) => {
+    const next = new Set(dismissedWarnings);
+    next.add(id);
+    dismissedWarnings = next;
+  };
 
   const readData = async () => {
     loadingFromSheets = true;
     data = await GoogleAppsScript.readData(keepEmpty);
     preferenceMode = data.preferenceMode;
     dataWarnings = data.warnings ?? [];
+    warningItems = buildWarningItems(dataWarnings);
+    dismissedWarnings = new Set();
     console.log("CAMP_PREFERENCE_DATA", data);
     loadingFromSheets = false;
   };
@@ -69,12 +118,36 @@
       {#if loadingFromSheets}
         <Progress state="inprogress">Loading data from Google Sheets</Progress>
       {/if}
-      {#if dataWarnings.length}
+      {#if warningItems.length}
         <div class="warning-block">
           <b>Data warnings:</b>
-          <ul>
-            {#each dataWarnings as warning}
-              <li>{warning}</li>
+          <ul class="warning-list">
+            {#each warningItems as warning (warning.id)}
+              {#if !dismissedWarnings.has(warning.id)}
+                <li class="warning-item">
+                  <div class="warning-header">
+                    <span>{warning.message}</span>
+                    <button
+                      class="warning-dismiss"
+                      type="button"
+                      aria-label="Dismiss warning"
+                      on:click={() => dismissWarning(warning.id)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  {#if warning.details.length}
+                    <details class="warning-details">
+                      <summary>Details</summary>
+                      <ul>
+                        {#each warning.details as detail}
+                          <li>{detail}</li>
+                        {/each}
+                      </ul>
+                    </details>
+                  {/if}
+                </li>
+              {/if}
             {/each}
           </ul>
         </div>
@@ -145,6 +218,37 @@
   }
   .warning-block li {
     margin: 0.1rem 0;
+  }
+  .warning-list {
+    list-style: none;
+    margin: 0.25rem 0 0;
+    padding: 0;
+  }
+  .warning-item {
+    margin: 0.25rem 0;
+  }
+  .warning-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .warning-dismiss {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+    padding: 0 0.25rem;
+  }
+  .warning-dismiss:hover {
+    opacity: 0.7;
+  }
+  .warning-details {
+    margin-top: 0.25rem;
+  }
+  .warning-details summary {
+    cursor: pointer;
   }
   .build {
     font-size: 0.7rem;

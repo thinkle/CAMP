@@ -14,8 +14,17 @@ export type BenchmarkScenario = {
   scoringVariants?: ScoringVariant[];
 };
 
-const buildActivities = (names: string[], capacity: number): Activity[] =>
-  names.map((activity) => ({ activity, capacity }));
+const buildActivities = (
+  names: string[],
+  capacity: number,
+  minSizeFraction = 0
+): Activity[] =>
+  names.map((activity, index) => {
+    const minSize = minSizeFraction > 0
+      ? Math.max(0, Math.floor(capacity * minSizeFraction) + (index % 2))
+      : 0;
+    return { activity, capacity, minSize };
+  });
 
 type PreferenceBuilder = (index: number) => {
   activity: { activity: string; weight: number }[];
@@ -51,11 +60,11 @@ const ensureActivityFallbacks = (
 
 export const activityOnlyScenario = (): BenchmarkScenario => {
   const activities = [
-    { activity: "Archery", capacity: 18 },
-    { activity: "Climbing", capacity: 18 },
-    { activity: "Drama", capacity: 22 },
-    { activity: "Coding", capacity: 22 },
-    { activity: "Sailing", capacity: 20 },
+    { activity: "Archery", capacity: 18, minSize: 8 },
+    { activity: "Climbing", capacity: 18, minSize: 8 },
+    { activity: "Drama", capacity: 22, minSize: 10 },
+    { activity: "Coding", capacity: 22, minSize: 10 },
+    { activity: "Sailing", capacity: 20, minSize: 9 },
   ];
 
   type Band = {
@@ -126,11 +135,11 @@ export const activityOnlyScenario = (): BenchmarkScenario => {
 
 export const peerOnlyScenario = (): BenchmarkScenario => {
   const activities = [
-    { activity: "Cabin Alpha", capacity: 18 },
-    { activity: "Cabin Beta", capacity: 18 },
-    { activity: "Cabin Gamma", capacity: 20 },
-    { activity: "Cabin Delta", capacity: 22 },
-    { activity: "Cabin Echo", capacity: 22 },
+    { activity: "Cabin Alpha", capacity: 18, minSize: 8 },
+    { activity: "Cabin Beta", capacity: 18, minSize: 8 },
+    { activity: "Cabin Gamma", capacity: 20, minSize: 9 },
+    { activity: "Cabin Delta", capacity: 22, minSize: 10 },
+    { activity: "Cabin Echo", capacity: 22, minSize: 10 },
   ];
 
   const clusterSizes = [7, 9, 5, 11, 6, 8, 4, 10, 12, 7, 8, 13];
@@ -241,7 +250,8 @@ export const peerOnlyScenario = (): BenchmarkScenario => {
 export const mixedScenario = (): BenchmarkScenario => {
   const activities = buildActivities(
     ["Waterfront", "Arts", "Sports", "Robotics", "Hiking"],
-    20
+    20,
+    0.4
   );
   const count = 100;
   const students = makeStudents("M", count, (i) => {
@@ -306,12 +316,12 @@ export const mixedScenario = (): BenchmarkScenario => {
 
 export const mutualClusterScenario = (): BenchmarkScenario => {
   const activities = [
-    { activity: "Adventure", capacity: 16 },
-    { activity: "STEM", capacity: 16 },
-    { activity: "Art", capacity: 16 },
-    { activity: "Music", capacity: 20 },
-    { activity: "Outdoors", capacity: 20 },
-    { activity: "Leadership", capacity: 20 },
+    { activity: "Adventure", capacity: 16, minSize: 7 },
+    { activity: "STEM", capacity: 16, minSize: 7 },
+    { activity: "Art", capacity: 16, minSize: 7 },
+    { activity: "Music", capacity: 20, minSize: 9 },
+    { activity: "Outdoors", capacity: 20, minSize: 9 },
+    { activity: "Leadership", capacity: 20, minSize: 9 },
   ];
 
   const groupCount = 18;
@@ -452,12 +462,12 @@ export const mutualClusterScenario = (): BenchmarkScenario => {
 
 export const forbiddenPairingsScenario = (): BenchmarkScenario => {
   const activities: Activity[] = [
-    { activity: "Redwood", capacity: 22 },
-    { activity: "Birch", capacity: 22 },
-    { activity: "Cedar", capacity: 20 },
-    { activity: "Maple", capacity: 20 },
-    { activity: "Spruce", capacity: 18 },
-    { activity: "Oak", capacity: 18 },
+    { activity: "Redwood", capacity: 22, minSize: 10 },
+    { activity: "Birch", capacity: 22, minSize: 10 },
+    { activity: "Cedar", capacity: 20, minSize: 9 },
+    { activity: "Maple", capacity: 20, minSize: 9 },
+    { activity: "Spruce", capacity: 18, minSize: 8 },
+    { activity: "Oak", capacity: 18, minSize: 8 },
   ];
 
   type Cohort = {
