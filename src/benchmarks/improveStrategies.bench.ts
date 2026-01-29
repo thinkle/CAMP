@@ -318,9 +318,10 @@ const runHarness = async () => {
       dump.activities,
       scoringOptions
     );
-    console.log(`Loaded data dump (${dump.studentPreferences.length} students).`);
+    console.log(
+      `Loaded data dump (${dump.studentPreferences.length} students).`
+    );
     runStrategies(seeds, prefs, dump.activities, scoringOptions);
-    return;
   }
 
   const scenarios = [
