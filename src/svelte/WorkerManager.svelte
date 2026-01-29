@@ -43,7 +43,7 @@
         ...data,
         studentPreferences: preparePreferencesForScheduling(
           data.studentPreferences,
-          data.activities
+          data.activities,
         ).studentPreferences,
       }
     : null;
@@ -224,7 +224,7 @@
   $: bestSchedule =
     schedules.length && schedules.reduce((a, b) => (a.score > b.score ? a : b));
 
-  let tab: "save" | "load" | "build" | "explore" = "load";
+  let tab: "save" | "load" | "build" | "explore" = "build";
 
   let clusterMap: FamilyClusters = new Map();
   let clusters: {
@@ -286,7 +286,25 @@
     setWorkerMessage("Improving the best schedule...");
   };
 
-  let saveBuildBusy;
+  let writeScheduleBusy = "";
+  let writeScheduleInProgress = false;
+  let saveBuildBusy = "";
+  let saveBuildInProgress = false;
+  let saveBuildProgress = 0;
+  let saveBuildTotal = 0;
+  let saveBuildCancel = false;
+
+  const writeScheduleToSheet = async (schedInfo: ScheduleInfo) => {
+    if (!schedInfo?.schedule) return;
+    writeScheduleBusy = "Writing schedule...";
+    writeScheduleInProgress = true;
+    try {
+      await GoogleAppsScript.writeSchedule(schedInfo.schedule);
+    } finally {
+      writeScheduleInProgress = false;
+      writeScheduleBusy = "";
+    }
+  };
 </script>
 
 {#if data}
@@ -297,17 +315,17 @@
     style:--accordion-summary-open-fg="var(--material-color-blue-grey-50)"
   >
     <TabBar>
-      <TabItem active={tab == "load"} on:click={() => (tab = "load")}
-        >Load</TabItem
-      >
-      <TabItem active={tab == "save"} on:click={() => (tab = "save")}
-        >Save</TabItem
-      >
       <TabItem active={tab == "build"} on:click={() => (tab = "build")}
         >Build</TabItem
       >
       <TabItem active={tab == "explore"} on:click={() => (tab = "explore")}
         >Explore</TabItem
+      >
+      <TabItem active={tab == "load"} on:click={() => (tab = "load")}
+        >Load</TabItem
+      >
+      <TabItem active={tab == "save"} on:click={() => (tab = "save")}
+        >Save</TabItem
       >
     </TabBar>
     <div class="content" class:visible={tab == "load"}>
@@ -320,12 +338,12 @@
                 s.schedule = idToSchedule(
                   s.id,
                   data.studentPreferences,
-                  data.activities
+                  data.activities,
                 );
                 s.score = scoreSchedule(
                   s.schedule,
                   data.studentPreferences,
-                  data.scoringOptions
+                  data.scoringOptions,
                 );
               }
             }
@@ -342,25 +360,49 @@
     </div>
     <div class="content" class:visible={tab == "save"}>
       <Button
+        disabled={saveBuildInProgress}
         on:click={async () => {
           saveBuildBusy = "Saving build data...";
+          saveBuildInProgress = true;
+          saveBuildCancel = false;
           // Batch it if we have too much data...
           let bestHalf = schedules
             .sort((a, b) => b.score - a.score)
             .slice(0, schedules.length / 2);
+          saveBuildTotal = Math.ceil(bestHalf.length / 200);
+          saveBuildProgress = 0;
           while (bestHalf.length) {
+            if (saveBuildCancel) {
+              break;
+            }
             await GoogleAppsScript.writeBuildData(
               bestHalf.splice(0, 200),
-              data
+              data,
             );
+            saveBuildProgress += 1;
           }
-          saveBuildBusy = "";
+          saveBuildInProgress = false;
+          if (saveBuildCancel) {
+            saveBuildBusy = "Save canceled.";
+          } else {
+            saveBuildBusy = "";
+          }
+          saveBuildProgress = 0;
+          saveBuildTotal = 0;
         }}>Save Build Data</Button
       >
-      {#if saveBuildBusy}
-        <Progress state="inprogress" indeterminate={true}>
+      {#if saveBuildInProgress}
+        <Progress
+          state="inprogress"
+          indeterminate={!saveBuildTotal}
+          max={saveBuildTotal}
+          value={saveBuildProgress}
+        >
           {saveBuildBusy}
         </Progress>
+        <Button on:click={() => (saveBuildCancel = true)}>Stop</Button>
+      {:else if saveBuildBusy}
+        <div>{saveBuildBusy}</div>
       {/if}
     </div>
     <div class="content" class:visible={tab == "build"}>
@@ -403,11 +445,21 @@
           <summary>Prune</summary>
           <FormItem>
             <span slot="label">Drop bottom %</span>
-            <input type="number" min="0" max="100" bind:value={pruneBottomPercent} />
+            <input
+              type="number"
+              min="0"
+              max="100"
+              bind:value={pruneBottomPercent}
+            />
           </FormItem>
           <FormItem>
             <span slot="label">Keep random % of dropped</span>
-            <input type="number" min="0" max="100" bind:value={keepRandomPercent} />
+            <input
+              type="number"
+              min="0"
+              max="100"
+              bind:value={keepRandomPercent}
+            />
           </FormItem>
           <Button disabled={schedules.length < 2} on:click={pruneSchedules}
             >Prune Schedules</Button
@@ -432,6 +484,11 @@
       </Accordion>
     </div>
     <div class="content" class:visible={tab == "explore"}>
+      {#if writeScheduleBusy}
+        <Progress state="inprogress" indeterminate={writeScheduleInProgress}>
+          {writeScheduleBusy}
+        </Progress>
+      {/if}
       <BuildExplorer
         data={schedulerData}
         {schedules}
@@ -440,8 +497,7 @@
         {clusters}
         onEvolve={evolveScheduleGroup}
         onImprove={improveSchedule}
-        onWrite={(schedInfo) =>
-          GoogleAppsScript.writeSchedule(schedInfo.schedule)}
+        onWrite={writeScheduleToSheet}
       />
     </div>
   </div>
