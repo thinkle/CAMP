@@ -1,7 +1,7 @@
 <script lang="ts">
   import SimilarityIndicator from "./SimilarityIndicator.svelte";
   import type { Similarity } from "./../scheduler/hillclimbing/compareSchedules.ts";
-  import { Button } from "contain-css-svelte";
+  import { Button, Progress } from "contain-css-svelte";
 
   import type { ClusterInfo, ScheduleInfo } from "./../types.ts";
   import { GoogleAppsScript } from "./gasApi.js";
@@ -10,6 +10,20 @@
   export let clusters: ClusterInfo[] | undefined = undefined;
   let timestamp = new Date().getTime();
   let lastId = null;
+  let writeBusy = false;
+  let writeMessage = "";
+
+  const writeSchedule = async () => {
+    if (!schedule?.schedule) return;
+    writeBusy = true;
+    writeMessage = "Writing schedule...";
+    try {
+      await GoogleAppsScript.writeSchedule(schedule.schedule);
+    } finally {
+      writeBusy = false;
+      writeMessage = "";
+    }
+  };
 
   function updateTimestamp(id: string) {
     if (id !== lastId) {
@@ -52,11 +66,22 @@
     <th>Write Schedule?</th>
     <td
       ><Button
-        on:click={() => GoogleAppsScript.writeSchedule(schedule.schedule)}
+        disabled={writeBusy}
+        on:click={writeSchedule}
         >Write Schedule</Button
       ></td
     >
   </tr>
+  {#if writeMessage}
+    <tr>
+      <th>Status</th>
+      <td>
+        <Progress state="inprogress" indeterminate={true}>
+          {writeMessage}
+        </Progress>
+      </td>
+    </tr>
+  {/if}
   {#if comparison}
     <tr>
       <th>Similarity to Best</th>

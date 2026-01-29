@@ -20,6 +20,7 @@ import {
   OVERRIDE_COL,
   STARTER_COLS,
 } from "./setupSheets";
+import { activityColumnName, peerColumnName } from "./constants";
 
 /**
  * Reads data from the "Activities" sheet and the "Preferences" sheet,
@@ -28,11 +29,40 @@ import {
  * @returns {{ activities: Activity[], studentPreferences: StudentPreferences[] }}
  */
 export function readData(keepEmpty = false): PreferenceData {
+  const warnings: string[] = [];
+  const warn = (message: string, details?: string[]) => {
+    if (details && details.length > 0) {
+      console.warn(message, details);
+      warnings.push(`${message} ${details.join("; ")}`);
+    } else {
+      console.warn(message);
+      warnings.push(message);
+    }
+  };
   // --------------------------------------
   // 1. Read and parse data from Activities sheet
   // --------------------------------------
   const activitiesSheet = getActivitiesSheet();
   const activitiesData = activitiesSheet.getDataRange().getValues();
+  const activityHeaderRow = activitiesData[0] ?? [];
+  const activityHeaderNormalized = activityHeaderRow.map((cell) =>
+    typeof cell === "string" ? cell.trim().toLowerCase() : ""
+  );
+  const expectedActivityHeaders = ["activity", "capacity", "minimum"];
+  const activityHeaderMismatches = expectedActivityHeaders
+    .map((expected, idx) => {
+      const actual = activityHeaderNormalized[idx] ?? "";
+      return actual !== expected
+        ? `col ${idx + 1}: expected "${expected}", got "${actual || "(blank)"}"`
+        : "";
+    })
+    .filter(Boolean);
+  if (activityHeaderMismatches.length > 0) {
+    warn(
+      "readData: Activities sheet headers do not match expected layout.",
+      activityHeaderMismatches
+    );
+  }
 
   const activities: Activity[] = [];
   // Skip header row (assumed row 1)
@@ -58,11 +88,64 @@ export function readData(keepEmpty = false): PreferenceData {
       activities,
       studentPreferences: [],
       preferenceMode: "activities-and-peers",
+      scoringOptions: DEFAULT_SCORING_OPTIONS,
+      warnings,
     };
   }
 
   // We’ll use the first row as column headers
   const headers = prefValues[0];
+  const normalizedHeaders = headers.map((cell) =>
+    typeof cell === "string" ? cell.trim() : ""
+  );
+  const headerIndex = new Map<string, number>();
+  normalizedHeaders.forEach((cell, idx) => {
+    if (cell) {
+      headerIndex.set(cell.toLowerCase(), idx);
+    }
+  });
+
+  const expectedHeaderMismatches = STARTER_COLS.map((expected, idx) => {
+    const actual = normalizedHeaders[idx] ?? "";
+    return actual.toLowerCase() !== expected.toLowerCase()
+      ? `col ${idx + 1}: expected "${expected}", got "${actual || "(blank)"}"`
+      : "";
+  }).filter(Boolean);
+
+  if (expectedHeaderMismatches.length > 0) {
+    warn(
+      "readData: Preferences sheet headers do not match expected layout.",
+      expectedHeaderMismatches
+    );
+  }
+
+  const idColumnIndex = headerIndex.get(IDCOL.toLowerCase());
+  if (idColumnIndex === undefined) {
+    throw new Error(
+      `readData: Missing required "${IDCOL}" header in Preferences sheet.`
+    );
+  }
+  const overrideColumnIndex = headerIndex.get(OVERRIDE_COL.toLowerCase());
+  if (overrideColumnIndex === undefined) {
+    warn(
+      `readData: "${OVERRIDE_COL}" column not found; override values will be ignored.`
+    );
+  }
+  const preferenceStartIndex = (() => {
+    const activityPrefix = activityColumnName.toLowerCase();
+    const peerPrefix = peerColumnName.toLowerCase();
+    const idx = normalizedHeaders.findIndex((cell) => {
+      const value = cell.toLowerCase();
+      return value.startsWith(activityPrefix) || value.startsWith(peerPrefix);
+    });
+    if (idx === -1) {
+      warn(
+        "readData: Could not locate Activity/Peer preference columns by header; falling back to default starter column count."
+      );
+      return STARTER_COLS.length;
+    }
+    return idx;
+  })();
 
   let studentPreferences: StudentPreferences[] = [];
   let sawActivityPreferenceColumn = false;
@@ -70,21 +153,24 @@ export function readData(keepEmpty = false): PreferenceData {
   // Start reading from row 2 (index = 1)
   for (let row = 1; row < prefValues.length; row++) {
     const thisRow = prefValues[row];
-    const identifier = thisRow[STARTER_COLS.indexOf(IDCOL)];
+    const identifier = thisRow[idColumnIndex];
 
     if (!identifier) {
       // Reached an empty row—assume end of data
       break;
     }
 
-    const override = thisRow[STARTER_COLS.indexOf(OVERRIDE_COL)]; // this is the "override" column which will just force the student into this activity
+    const override =
+      overrideColumnIndex === undefined
+        ? null
+        : thisRow[overrideColumnIndex]; // this is the "override" column which will just force the student into this activity
 
     // Initialize preference arrays
     const activityPrefs: ActivityPreference[] = [];
     const peerPrefs: PeerPreference[] = [];
 
     // We skip header columns with ID, assignment, etc
-    let colIndex = STARTER_COLS.length;
+    let colIndex = preferenceStartIndex;
 
     while (colIndex < thisRow.length - 1) {
       // Column headers should align with either "Activity Preference #"
@@ -187,21 +273,27 @@ export function readData(keepEmpty = false): PreferenceData {
     const maxList = 25;
     const peerList = Array.from(invalidPeers);
     const activityList = Array.from(invalidActivities);
-    console.warn(
+    warn(
       `readData: removed ${invalidPeerCount} invalid peer preferences and ${invalidActivityCount} invalid activity preferences`
     );
     if (invalidPeerCount > 0) {
-      console.warn(
+      warn(
         `readData: invalid peers (${peerList.length} unique)`,
-        peerList.slice(0, maxList),
-        peerList.length > maxList ? `(+${peerList.length - maxList} more)` : ""
+        [
+          ...peerList.slice(0, maxList),
+          peerList.length > maxList ? `(+${peerList.length - maxList} more)` : "",
+        ].filter(Boolean)
       );
     }
     if (invalidActivityCount > 0) {
-      console.warn(
+      warn(
         `readData: invalid activities (${activityList.length} unique)`,
-        activityList.slice(0, maxList),
-        activityList.length > maxList ? `(+${activityList.length - maxList} more)` : ""
+        [
+          ...activityList.slice(0, maxList),
+          activityList.length > maxList
+            ? `(+${activityList.length - maxList} more)`
+            : "",
+        ].filter(Boolean)
       );
     }
   }
@@ -224,7 +316,13 @@ export function readData(keepEmpty = false): PreferenceData {
 
   const scoringOptions = readScoringSettings();
 
-  return { activities, studentPreferences, preferenceMode, scoringOptions };
+  return {
+    activities,
+    studentPreferences,
+    preferenceMode,
+    scoringOptions,
+    warnings,
+  };
 }
 
 function readScoringSettings(): ScoringOptions {
