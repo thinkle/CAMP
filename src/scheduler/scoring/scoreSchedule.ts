@@ -12,7 +12,7 @@ export const MinimumSizeError = "Activity below minimum size";
 
 export const validateSchedule = (
   schedule: Schedule,
-  activities: Activity[]
+  activities: Activity[],
 ): string | null => {
   const activityMap = new Map<string, number>();
   const studentMap = new Map<string, number>();
@@ -47,12 +47,12 @@ export const validateSchedule = (
 export const scoreSchedule = (
   schedule: Schedule,
   studentPreferences: StudentPreferences[],
-  scoringOptions: ScoringOptions = DEFAULT_SCORING_OPTIONS
+  scoringOptions: ScoringOptions = DEFAULT_SCORING_OPTIONS,
 ): number => {
   return scoreScheduleWithBreakdown(
     schedule,
     studentPreferences,
-    scoringOptions
+    scoringOptions,
   ).totalScore;
 };
 
@@ -64,11 +64,11 @@ export type ScheduleScoreBreakdown = {
 export const scoreScheduleWithBreakdown = (
   schedule: Schedule,
   studentPreferences: StudentPreferences[],
-  scoringOptions: ScoringOptions = DEFAULT_SCORING_OPTIONS
+  scoringOptions: ScoringOptions = DEFAULT_SCORING_OPTIONS,
 ): ScheduleScoreBreakdown => {
   // Precompute studentPreferences map
   const preferencesMap = new Map(
-    studentPreferences.map((prefs) => [prefs.identifier, prefs])
+    studentPreferences.map((prefs) => [prefs.identifier, prefs]),
   );
 
   // Build activity rosters
@@ -104,7 +104,7 @@ export const scoreScheduleWithBreakdown = (
     // Activity score
     const activityPref = prefs.activity.find((a) => a.activity === activity);
     if (activityPref) {
-      individualScore += activityPref.weight;
+      individualScore += Number(activityPref.weight) || 0;
       if (state) {
         state.activityMatch = true;
       }
@@ -122,7 +122,7 @@ export const scoreScheduleWithBreakdown = (
           const weightAdjustment = mutual
             ? scoringOptions.mutualPeerMultiplier
             : scoringOptions.nonMutualPeerMultiplier;
-          const adjustedWeight = peer.weight * weightAdjustment;
+          const adjustedWeight = (Number(peer.weight) || 0) * weightAdjustment;
 
           individualScore += adjustedWeight;
           if (state) {
@@ -162,7 +162,7 @@ export const scoreScheduleWithBreakdown = (
         const current = perStudentScores.get(studentId) || 0;
         perStudentScores.set(
           studentId,
-          current - scoringOptions.lowScorePenalty
+          current - scoringOptions.lowScorePenalty,
         );
       }
     }

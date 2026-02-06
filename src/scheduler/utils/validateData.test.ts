@@ -4,6 +4,7 @@ import {
   validateActivityReferences,
   validatePeerReferences,
   validateCapacity,
+  validateWeights,
   validateData,
 } from "./validateData";
 import type { Activity, StudentPreferences } from "../../types";
@@ -150,6 +151,77 @@ describe("validateCapacity", () => {
     expect(warnings[0].type).toBe("capacity-insufficient");
     expect(warnings[0].severity).toBe("error");
     expect(warnings[0].details.shortage).toBe(5);
+  });
+});
+
+describe("validateWeights", () => {
+  test("should detect #N/A string weights from spreadsheet errors", () => {
+    const studentPreferences: any[] = [
+      {
+        identifier: "Student1",
+        activity: [
+          { activity: "Art", weight: "#N/A" },
+          { activity: "Music", weight: 10 },
+        ],
+        peer: [
+          { peer: "Student2", weight: "#N/A" },
+        ],
+      },
+      {
+        identifier: "Student2",
+        activity: [
+          { activity: "Art", weight: 5 },
+        ],
+        peer: [],
+      },
+    ];
+
+    const warnings = validateWeights(studentPreferences);
+    expect(warnings.length).toBe(2);
+
+    const activityWarning = warnings.find(w => w.message.includes("activity"));
+    expect(activityWarning).toBeDefined();
+    expect(activityWarning!.severity).toBe("error");
+    expect(activityWarning!.details.count).toBe(1);
+
+    const peerWarning = warnings.find(w => w.message.includes("peer"));
+    expect(peerWarning).toBeDefined();
+    expect(peerWarning!.severity).toBe("error");
+    expect(peerWarning!.details.count).toBe(1);
+  });
+
+  test("should detect NaN weights", () => {
+    const studentPreferences: any[] = [
+      {
+        identifier: "Student1",
+        activity: [
+          { activity: "Art", weight: NaN },
+        ],
+        peer: [],
+      },
+    ];
+
+    const warnings = validateWeights(studentPreferences);
+    expect(warnings.length).toBe(1);
+    expect(warnings[0].type).toBe("invalid-weight");
+  });
+
+  test("should not warn when all weights are valid numbers", () => {
+    const studentPreferences: any[] = [
+      {
+        identifier: "Student1",
+        activity: [
+          { activity: "Art", weight: 10 },
+          { activity: "Music", weight: -100 },
+        ],
+        peer: [
+          { peer: "Student2", weight: 5 },
+        ],
+      },
+    ];
+
+    const warnings = validateWeights(studentPreferences);
+    expect(warnings.length).toBe(0);
   });
 });
 
