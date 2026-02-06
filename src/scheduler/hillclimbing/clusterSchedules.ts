@@ -59,6 +59,9 @@ export function mapFamilyClusters(
         false,
       );
 
+      const totalSimilarity =
+        similarityScore.assignmentSimilarity + similarityScore.cohortSimilarity;
+
       if (totalSimilarity >= threshold && totalSimilarity > bestScore) {
         bestMatch = referenceScheduleId;
         bestScore = totalSimilarity;
