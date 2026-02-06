@@ -344,6 +344,7 @@
                   s.schedule,
                   data.studentPreferences,
                   data.scoringOptions,
+                  data.activities,
                 );
               }
             }
