@@ -41,6 +41,7 @@ export type ScoringOptions = {
   noActivityPenalty: number;
   lowScoreThreshold: number;
   lowScorePenalty: number;
+  closedActivityPenalty: number; // Penalty per activity that has 0 students or is below minSize
 };
 
 export const DEFAULT_SCORING_OPTIONS: ScoringOptions = {
@@ -50,6 +51,7 @@ export const DEFAULT_SCORING_OPTIONS: ScoringOptions = {
   noActivityPenalty: 0,
   lowScoreThreshold: 0,
   lowScorePenalty: 0,
+  closedActivityPenalty: 0,
 };
 
 export type PreferenceMode = "activities-and-peers" | "peer-only";

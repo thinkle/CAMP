@@ -370,7 +370,7 @@ export function readData(keepEmpty = false): PreferenceData {
   }
 
   if (preferenceMode !== "peer-only") {
-    const universalPreferences = getUniversalPrefsData();
+    const universalPreferences = getUniversalPrefsData(warnings);
     // Add universal preferences to each student
     for (let student of studentPreferences) {
       for (let pref of universalPreferences) {

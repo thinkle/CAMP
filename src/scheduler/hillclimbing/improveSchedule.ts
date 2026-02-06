@@ -42,7 +42,8 @@ export const improveLeastHappyWithSwaps = (
   const currentScore = scoreSchedule(
     schedule,
     studentPreferences,
-    scoringOptions
+    scoringOptions,
+    activities
   );
   let data = getScheduleData(schedule, studentPreferences);
 
@@ -98,7 +99,8 @@ export const improveLeastHappyWithSwaps = (
         const newScore = scoreSchedule(
           newSchedule,
           studentPreferences,
-          scoringOptions
+          scoringOptions,
+          activities
         );
         if (newScore > currentScore) {
           return { schedule: newSchedule, improved: true };
@@ -138,7 +140,8 @@ export const improveLeastHappyWithSwaps = (
         const newScore = scoreSchedule(
           newSchedule,
           studentPreferences,
-          scoringOptions
+          scoringOptions,
+          activities
         );
         if (newScore > currentScore) {
           return { schedule: newSchedule, improved: true };
@@ -267,11 +270,12 @@ export const improveByMovingCohorts = (
       let newScore = scoreSchedule(
         newSchedule,
         studentPreferences,
-        scoringOptions
+        scoringOptions,
+        activities
       );
       if (
         newScore >
-        scoreSchedule(schedule, studentPreferences, scoringOptions)
+        scoreSchedule(schedule, studentPreferences, scoringOptions, activities)
       ) {
         return { schedule: newSchedule, improved: true };
       }
@@ -356,7 +360,8 @@ export const improveSchedule = (
   let currentScore = scoreSchedule(
     current,
     studentPreferences,
-    scoringOptions
+    scoringOptions,
+    activities
   );
 
   const strategies: ImprovementStrategy[] = [
@@ -416,7 +421,8 @@ export const improveSchedule = (
       const candidateScore = scoreSchedule(
         candidate,
         studentPreferences,
-        scoringOptions
+        scoringOptions,
+        activities
       );
       if (candidateScore > bestScore) {
         bestScore = candidateScore;

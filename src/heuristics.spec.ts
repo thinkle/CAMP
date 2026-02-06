@@ -74,15 +74,20 @@ const scoring: ScoringOptions = {
 };
 
 describe("heuristic seeding", () => {
-  const baseline = scoreSchedule(assignByPeer(prefs, activities), prefs, scoring);
+  const baseline = scoreSchedule(
+    assignByPeer(prefs, activities),
+    prefs,
+    scoring,
+    activities,
+  );
 
   const runHeuristic = (name: string, fn: typeof assignMutualPeersFirst) => {
     const schedule = fn(prefs, activities);
     const validation = validateSchedule(schedule, activities);
     expect(validation, `${name} produced invalid schedule`).toBeNull();
-    const score = scoreSchedule(schedule, prefs, scoring);
+    const score = scoreSchedule(schedule, prefs, scoring, activities);
     expect(score, `${name} score should beat baseline`).toBeGreaterThanOrEqual(
-      baseline
+      baseline,
     );
   };
 

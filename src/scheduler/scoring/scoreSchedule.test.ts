@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { Activity, StudentPreferences } from "../../types";
+import { Activity, Schedule, StudentPreferences, DEFAULT_SCORING_OPTIONS } from "../../types";
 import {
   CapacityError,
   DuplicateError,
@@ -640,5 +640,104 @@ describe("Score schedules using summed preferences", () => {
     expect(scoreSchedule(schedule, studentPreferences, scoringOptions)).toBe(
       -481
     );
+  });
+});
+
+describe("closedActivityPenalty", () => {
+  test("should penalize schedules with empty activities", () => {
+    const activities: Activity[] = [
+      { activity: "Activity 1", capacity: 10 },
+      { activity: "Activity 2", capacity: 10 },
+      { activity: "Activity 3", capacity: 10 }, // Empty
+    ];
+
+    // Only 2 activities are used
+    const schedule: Schedule = [
+      { student: "Student 1", activity: "Activity 1" },
+      { student: "Student 2", activity: "Activity 2" },
+    ];
+
+    const studentPreferences: StudentPreferences[] = [
+      {
+        identifier: "Student 1",
+        activity: [{ activity: "Activity 1", weight: 10 }],
+        peer: [],
+      },
+      {
+        identifier: "Student 2",
+        activity: [{ activity: "Activity 2", weight: 10 }],
+        peer: [],
+      },
+    ];
+
+    const scoringOptions = {
+      ...DEFAULT_SCORING_OPTIONS,
+      closedActivityPenalty: 100,
+    };
+
+    // Base score: 10 + 10 = 20
+    // Closed activities: 1 (Activity 3)
+    // Penalty: 1 * 100 = 100
+    // Final: 20 - 100 = -80
+    expect(
+      scoreSchedule(schedule, studentPreferences, scoringOptions, activities)
+    ).toBe(-80);
+  });
+
+  test("should penalize activities below minSize", () => {
+    const activities: Activity[] = [
+      { activity: "Activity 1", capacity: 10, minSize: 3 },
+      { activity: "Activity 2", capacity: 10, minSize: 2 },
+    ];
+
+    // Activity 1 has only 2 students (below minSize of 3)
+    const schedule: Schedule = [
+      { student: "Student 1", activity: "Activity 1" },
+      { student: "Student 2", activity: "Activity 1" },
+      { student: "Student 3", activity: "Activity 2" },
+      { student: "Student 4", activity: "Activity 2" },
+    ];
+
+    const studentPreferences: StudentPreferences[] = [
+      { identifier: "Student 1", activity: [{ activity: "Activity 1", weight: 10 }], peer: [] },
+      { identifier: "Student 2", activity: [{ activity: "Activity 1", weight: 10 }], peer: [] },
+      { identifier: "Student 3", activity: [{ activity: "Activity 2", weight: 10 }], peer: [] },
+      { identifier: "Student 4", activity: [{ activity: "Activity 2", weight: 10 }], peer: [] },
+    ];
+
+    const scoringOptions = {
+      ...DEFAULT_SCORING_OPTIONS,
+      closedActivityPenalty: 50,
+    };
+
+    // Base score: 10 * 4 = 40
+    // Closed activities: 1 (Activity 1 has 2 students but minSize is 3)
+    // Penalty: 1 * 50 = 50
+    // Final: 40 - 50 = -10
+    expect(
+      scoreSchedule(schedule, studentPreferences, scoringOptions, activities)
+    ).toBe(-10);
+  });
+
+  test("should not apply penalty when activities param is not provided", () => {
+    const schedule: Schedule = [
+      { student: "Student 1", activity: "Activity 1" },
+    ];
+
+    const studentPreferences: StudentPreferences[] = [
+      {
+        identifier: "Student 1",
+        activity: [{ activity: "Activity 1", weight: 10 }],
+        peer: [],
+      },
+    ];
+
+    const scoringOptions = {
+      ...DEFAULT_SCORING_OPTIONS,
+      closedActivityPenalty: 100,
+    };
+
+    // Without activities param, penalty is not applied
+    expect(scoreSchedule(schedule, studentPreferences, scoringOptions)).toBe(10);
   });
 });

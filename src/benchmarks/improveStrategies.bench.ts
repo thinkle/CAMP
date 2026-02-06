@@ -3,9 +3,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { Activity, Schedule, StudentPreferences, ScoringOptions } from "../types";
+import type {
+  Activity,
+  Schedule,
+  StudentPreferences,
+  ScoringOptions,
+} from "../types";
 import { DEFAULT_SCORING_OPTIONS } from "../types";
-import { scoreSchedule, validateSchedule } from "../scheduler/scoring/scoreSchedule";
+import {
+  scoreSchedule,
+  validateSchedule,
+} from "../scheduler/scoring/scoreSchedule";
 import {
   improveSchedule,
   improveScheduleLegacy,
@@ -44,7 +52,7 @@ type PreferenceData = {
 
 const normalizePreferences = (
   prefs: StudentPreferences[],
-  activities: Activity[]
+  activities: Activity[],
 ): StudentPreferences[] => {
   const activitySet = new Set(activities.map((a) => a.activity));
   const studentIds = new Set(prefs.map((p) => p.identifier));
@@ -55,7 +63,7 @@ const normalizePreferences = (
         (a) =>
           Boolean(a.activity) &&
           a.activity !== "#N/A" &&
-          activitySet.has(a.activity)
+          activitySet.has(a.activity),
       )
       .map((a) => ({ activity: a.activity, weight: a.weight }));
     const peer = pref.peer
@@ -89,7 +97,7 @@ type SeedSchedule = {
 const buildSeeds = (
   prefs: StudentPreferences[],
   activities: Activity[],
-  scoringOptions: ScoringOptions
+  scoringOptions: ScoringOptions,
 ): SeedSchedule[] => {
   const heuristics = [
     { name: "Activity First", fn: assignByActivity },
@@ -164,7 +172,7 @@ const buildSeeds = (
       seeds.push({
         name: heuristic.name,
         schedule,
-        score: scoreSchedule(schedule, prefs, scoringOptions),
+        score: scoreSchedule(schedule, prefs, scoringOptions, activities),
       });
     } catch (err) {
       console.warn(`${heuristic.name} failed`, err);
@@ -180,10 +188,10 @@ const runLoopStrategy = (
   prefs: StudentPreferences[],
   activities: Activity[],
   scoringOptions: ScoringOptions,
-  step: (schedule: Schedule) => Schedule
+  step: (schedule: Schedule) => Schedule,
 ) => {
   let current = schedule;
-  let currentScore = scoreSchedule(current, prefs, scoringOptions);
+  let currentScore = scoreSchedule(current, prefs, scoringOptions, activities);
   let iterations = 0;
   while (iterations < MAX_IMPROVE_ITERS) {
     const candidate = step(current);
@@ -191,7 +199,12 @@ const runLoopStrategy = (
     if (invalid) {
       break;
     }
-    const candidateScore = scoreSchedule(candidate, prefs, scoringOptions);
+    const candidateScore = scoreSchedule(
+      candidate,
+      prefs,
+      scoringOptions,
+      activities,
+    );
     if (candidateScore <= currentScore) {
       break;
     }
@@ -213,7 +226,7 @@ const runStrategies = (
   seeds: SeedSchedule[],
   prefs: StudentPreferences[],
   activities: Activity[],
-  scoringOptions: ScoringOptions
+  scoringOptions: ScoringOptions,
 ) => {
   const strategies = [
     {
@@ -224,7 +237,7 @@ const runStrategies = (
           prefs,
           activities,
           MAX_IMPROVE_ITERS,
-          scoringOptions
+          scoringOptions,
         ),
     },
     {
@@ -235,7 +248,7 @@ const runStrategies = (
           prefs,
           activities,
           MAX_IMPROVE_ITERS,
-          scoringOptions
+          scoringOptions,
         ),
     },
     {
@@ -247,12 +260,8 @@ const runStrategies = (
           activities,
           scoringOptions,
           (s) =>
-            improveLeastHappyWithSwaps(
-              s,
-              prefs,
-              activities,
-              scoringOptions
-            ).schedule
+            improveLeastHappyWithSwaps(s, prefs, activities, scoringOptions)
+              .schedule,
         ).schedule,
     },
     {
@@ -264,12 +273,8 @@ const runStrategies = (
           activities,
           scoringOptions,
           (s) =>
-            improveByMovingCohorts(
-              s,
-              prefs,
-              activities,
-              scoringOptions
-            ).schedule
+            improveByMovingCohorts(s, prefs, activities, scoringOptions)
+              .schedule,
         ).schedule,
     },
     {
@@ -285,8 +290,8 @@ const runStrategies = (
               mutateSchedule(s, prefs, activities),
               prefs,
               activities,
-              scoringOptions
-            ).schedule
+              scoringOptions,
+            ).schedule,
         ).schedule,
     },
     {
@@ -302,8 +307,8 @@ const runStrategies = (
               mutateSchedule(s, prefs, activities),
               prefs,
               activities,
-              scoringOptions
-            ).schedule
+              scoringOptions,
+            ).schedule,
         ).schedule,
     },
   ];
@@ -320,7 +325,12 @@ const runStrategies = (
       const invalid = validateSchedule(improvedSchedule, activities);
       let improvedScore = Number.NEGATIVE_INFINITY;
       if (!invalid) {
-        improvedScore = scoreSchedule(improvedSchedule, prefs, scoringOptions);
+        improvedScore = scoreSchedule(
+          improvedSchedule,
+          prefs,
+          scoringOptions,
+          activities,
+        );
       } else {
         invalidCount += 1;
       }
@@ -355,15 +365,11 @@ const runHarness = async () => {
     const scoringOptions = dump.scoringOptions ?? DEFAULT_SCORING_OPTIONS;
     const prefs = normalizePreferences(
       dump.studentPreferences,
-      dump.activities
-    );
-    const seeds = buildSeeds(
-      prefs,
       dump.activities,
-      scoringOptions
     );
+    const seeds = buildSeeds(prefs, dump.activities, scoringOptions);
     console.log(
-      `Loaded data dump (${dump.studentPreferences.length} students).`
+      `Loaded data dump (${dump.studentPreferences.length} students).`,
     );
     runStrategies(seeds, prefs, dump.activities, scoringOptions);
   }
@@ -377,24 +383,16 @@ const runHarness = async () => {
     const scoringOptions = scenario.scoring ?? DEFAULT_SCORING_OPTIONS;
     const prefs = normalizePreferences(
       scenario.studentPreferences,
-      scenario.activities
-    );
-    const seeds = buildSeeds(
-      prefs,
       scenario.activities,
-      scoringOptions
     );
+    const seeds = buildSeeds(prefs, scenario.activities, scoringOptions);
     console.log(`\nScenario: ${scenario.name}`);
     runStrategies(seeds, prefs, scenario.activities, scoringOptions);
   }
 };
 
 describe("improve strategy harness", () => {
-  test(
-    "report",
-    { timeout: 20000 },
-    async () => {
-      await runHarness();
-    }
-  );
+  test("report", { timeout: 20000 }, async () => {
+    await runHarness();
+  });
 });

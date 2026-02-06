@@ -344,18 +344,35 @@ export function setupScoringSettingsSheet(
   sheet.setFrozenColumns(1);
 }
 
-export function getUniversalPrefsData(): ActivityPreference[] {
+export function getUniversalPrefsData(warnings?: string[]): ActivityPreference[] {
   let sheet = getUniversalPrefsSheet();
   let data = sheet.getDataRange().getValues();
   let headers = data[0];
   let activityIndex = headers.indexOf("activity");
   let weightIndex = headers.indexOf("weight");
   let prefs: ActivityPreference[] = [];
+  let invalidWeights: { activity: string; weight: unknown; row: number }[] = [];
   for (let i = 1; i < data.length; i++) {
     let row = data[i];
     let activity = row[activityIndex];
-    let weight = row[weightIndex];
+    let rawWeight = row[weightIndex];
+    // Check for invalid weights (non-numeric values like #N/A)
+    if (typeof rawWeight !== "number" || isNaN(rawWeight)) {
+      invalidWeights.push({ activity, weight: rawWeight, row: i + 1 });
+    }
+    // Convert to number, defaulting to 0 for invalid values
+    let weight = Number(rawWeight) || 0;
     prefs.push({ activity, weight });
+  }
+  if (warnings && invalidWeights.length > 0) {
+    warnings.push(
+      `Universal Preferences: ${invalidWeights.length} row(s) have non-numeric weights (e.g., "#N/A"). These will be treated as 0.`
+    );
+    for (let inv of invalidWeights.slice(0, 5)) {
+      warnings.push(
+        `Universal Preferences (examples) Row ${inv.row}: "${inv.activity}" has weight "${inv.weight}"`
+      );
+    }
   }
   return prefs;
 }
