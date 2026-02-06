@@ -15,7 +15,7 @@ export function mapFamilyClusters(
   threshold: number,
   schedules: ScheduleInfo[],
   existingClusters: FamilyClusters = new Map(),
-  referenceSchedules: ScheduleInfo[] = []
+  referenceSchedules: ScheduleInfo[] = [],
 ): FamilyClusters {
   // Precompute map from ID to scheduleInfo...
   let scheduleInfoMap = new Map<string, ScheduleInfo>();
@@ -43,21 +43,21 @@ export function mapFamilyClusters(
           "mapFamilyClusters given existingClusters without reference schedules",
           referenceScheduleId,
           existingClusters,
-          referenceSchedules
+          referenceSchedules,
         );
         continue;
       }
+
+      // Skip comparison if schedules have different lengths
+      if (scheduleInfo.schedule.length !== referenceSchedule.length) {
+        continue;
+      }
+
       const similarityScore = compareSchedules(
         scheduleInfo.schedule,
         referenceSchedule,
-        true
+        false,
       );
-      if (!similarityScore) {
-        console.log("WTF?", scheduleInfo, referenceSchedule);
-        throw "WTF?";
-      }
-      const totalSimilarity =
-        similarityScore.assignmentSimilarity + similarityScore.cohortSimilarity;
 
       if (totalSimilarity >= threshold && totalSimilarity > bestScore) {
         bestMatch = referenceScheduleId;
@@ -79,7 +79,7 @@ export function mapFamilyClusters(
 
 export function buildClusterInfoList(
   clusterMap: FamilyClusters,
-  schedules: ScheduleInfo[]
+  schedules: ScheduleInfo[],
 ): ClusterInfo[] {
   let scheduleMap = new Map<string, ScheduleInfo>();
   for (let schedule of schedules) {

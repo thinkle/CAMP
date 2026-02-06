@@ -15,15 +15,19 @@ export type SimilarityError = {
 export const compareSchedules = (
   schedule1: Schedule,
   schedule2: Schedule,
-  sorted = false
+  sorted = false,
 ): Similarity | SimilarityError => {
+  // Make copies to avoid mutating the originals
+  let s1 = [...schedule1];
+  let s2 = [...schedule2];
+
   if (!sorted) {
-    schedule1.sort((a, b) => a.student.localeCompare(b.student));
-    schedule2.sort((a, b) => a.student.localeCompare(b.student));
+    s1.sort((a, b) => a.student.localeCompare(b.student));
+    s2.sort((a, b) => a.student.localeCompare(b.student));
   }
   try {
-    let assignmentSimilarity = getAssignmentSimilarity(schedule1, schedule2);
-    let cohortSimilarity = getCohortSimilarity(schedule1, schedule2);
+    let assignmentSimilarity = getAssignmentSimilarity(s1, s2);
+    let cohortSimilarity = getCohortSimilarity(s1, s2);
     return { assignmentSimilarity, cohortSimilarity };
   } catch (err) {
     console.error("Unexpected error comparing schedules: ", err);
@@ -40,13 +44,20 @@ export const compareSchedules = (
 
 export const getAssignmentSimilarity = (
   schedule1: Schedule,
-  schedule2: Schedule
+  schedule2: Schedule,
 ): number => {
+  // Validate schedules have the same length
+  if (schedule1.length !== schedule2.length) {
+    throw new Error(
+      `Schedules must have the same length (${schedule1.length} vs ${schedule2.length})`,
+    );
+  }
+
   let sameCount = 0;
   for (let i = 0; i < schedule1.length; i++) {
     if (schedule1[i].student !== schedule2[i].student) {
       throw new Error(
-        "Schedules must have the same students in the same order"
+        `Schedules must have the same students in the same order (position ${i}: "${schedule1[i].student}" vs "${schedule2[i].student}")`,
       );
     }
     if (schedule1[i].activity === schedule2[i].activity) {
@@ -58,7 +69,7 @@ export const getAssignmentSimilarity = (
 
 export const getCohortSimilarity = (
   schedule1: Schedule,
-  schedule2: Schedule
+  schedule2: Schedule,
 ): number => {
   let cohorts1 = new Map<string, Set<string>>();
   let cohorts2 = new Map<string, Set<string>>();
@@ -93,7 +104,7 @@ export const getCohortSimilarity = (
     for (let cohort2 of cohortArray2) {
       // Calculate Jaccard similarity for the two cohorts
       const intersectionSize = [...cohort1].filter((student) =>
-        cohort2.has(student)
+        cohort2.has(student),
       ).length;
       const unionSize = cohort1.size + cohort2.size - intersectionSize;
 

@@ -3,9 +3,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { Activity, Schedule, StudentPreferences, ScoringOptions } from "../types";
+import type {
+  Activity,
+  Schedule,
+  StudentPreferences,
+  ScoringOptions,
+} from "../types";
 import { DEFAULT_SCORING_OPTIONS } from "../types";
-import { scoreSchedule, validateSchedule } from "../scheduler/scoring/scoreSchedule";
+import {
+  scoreSchedule,
+  validateSchedule,
+} from "../scheduler/scoring/scoreSchedule";
 import { improveSchedule } from "../scheduler/hillclimbing/improveSchedule";
 import { healMinimumSize } from "../scheduler/utils/healMinimumSize";
 import { repairSchedule } from "../scheduler/hillclimbing/repairSchedule";
@@ -47,7 +55,7 @@ type PreferenceData = {
 
 const normalizePreferences = (
   prefs: StudentPreferences[],
-  activities: Activity[]
+  activities: Activity[],
 ): StudentPreferences[] => {
   const activitySet = new Set(activities.map((a) => a.activity));
   const studentIds = new Set(prefs.map((p) => p.identifier));
@@ -58,7 +66,7 @@ const normalizePreferences = (
         (a) =>
           Boolean(a.activity) &&
           a.activity !== "#N/A" &&
-          activitySet.has(a.activity)
+          activitySet.has(a.activity),
       )
       .map((a) => ({ activity: a.activity, weight: a.weight }));
     const peer = pref.peer
@@ -83,10 +91,7 @@ const loadDataDump = async (): Promise<PreferenceData | null> => {
   return data ?? null;
 };
 
-const withSeededRandom = async <T>(
-  seed: number,
-  fn: () => Promise<T> | T
-) => {
+const withSeededRandom = async <T>(seed: number, fn: () => Promise<T> | T) => {
   let state = seed >>> 0;
   const original = Math.random;
   Math.random = () => {
@@ -109,7 +114,7 @@ type SeedSchedule = {
 const buildSeeds = (
   prefs: StudentPreferences[],
   activities: Activity[],
-  scoringOptions: ScoringOptions
+  scoringOptions: ScoringOptions,
 ): SeedSchedule[] => {
   const heuristics = [
     { name: "Activity First", fn: assignByActivity },
@@ -184,7 +189,7 @@ const buildSeeds = (
       seeds.push({
         name: heuristic.name,
         schedule,
-        score: scoreSchedule(schedule, prefs, scoringOptions),
+        score: scoreSchedule(schedule, prefs, scoringOptions, activities),
       });
     } catch (err) {
       console.warn(`${heuristic.name} failed`, err);
@@ -197,7 +202,7 @@ const reportImprove = (
   seeds: SeedSchedule[],
   prefs: StudentPreferences[],
   activities: Activity[],
-  scoringOptions: ScoringOptions
+  scoringOptions: ScoringOptions,
 ) => {
   const rows = seeds.map((seed) => {
     const improved = improveSchedule(
@@ -205,9 +210,14 @@ const reportImprove = (
       prefs,
       activities,
       10,
-      scoringOptions
+      scoringOptions,
     );
-    const improvedScore = scoreSchedule(improved, prefs, scoringOptions);
+    const improvedScore = scoreSchedule(
+      improved,
+      prefs,
+      scoringOptions,
+      activities,
+    );
     const delta = improvedScore - seed.score;
     return {
       name: seed.name,
@@ -224,7 +234,7 @@ const reportImprove = (
 type MergeFn = (
   schedules: Schedule[],
   prefs: StudentPreferences[],
-  activities: Activity[]
+  activities: Activity[],
 ) => Schedule;
 
 const runGA = (
@@ -233,7 +243,7 @@ const runGA = (
   seeds: SeedSchedule[],
   prefs: StudentPreferences[],
   activities: Activity[],
-  scoringOptions: ScoringOptions
+  scoringOptions: ScoringOptions,
 ) => {
   const population = seeds.map((seed) => seed.schedule);
   const populationScores = seeds.map((seed) => seed.score);
@@ -251,7 +261,7 @@ const runGA = (
     let child = mergeFn(
       [parentA.schedule, parentB.schedule],
       prefs,
-      activities
+      activities,
     );
     child = improveSchedule(child, prefs, activities, 5, scoringOptions);
     const invalid = validateSchedule(child, activities);
@@ -272,7 +282,7 @@ const runGA = (
   }
 
   const scores = offspring.map((schedule) =>
-    scoreSchedule(schedule, prefs, scoringOptions)
+    scoreSchedule(schedule, prefs, scoringOptions, activities),
   );
   const best = scores.length ? Math.max(...scores) : Number.NEGATIVE_INFINITY;
   const avg =
@@ -294,15 +304,11 @@ const runHarness = async () => {
     const scoringOptions = dump.scoringOptions ?? DEFAULT_SCORING_OPTIONS;
     const prefs = normalizePreferences(
       dump.studentPreferences,
-      dump.activities
-    );
-    const seeds = buildSeeds(
-      prefs,
       dump.activities,
-      scoringOptions
     );
+    const seeds = buildSeeds(prefs, dump.activities, scoringOptions);
     console.log(
-      `Loaded data dump (${dump.studentPreferences.length} students).`
+      `Loaded data dump (${dump.studentPreferences.length} students).`,
     );
     reportImprove(seeds, prefs, dump.activities, scoringOptions);
     runGA(
@@ -311,7 +317,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       dump.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Smart merge",
@@ -319,7 +325,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       dump.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Agreement-first merge",
@@ -327,7 +333,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       dump.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Cohort-chunk merge",
@@ -335,7 +341,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       dump.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Happy-chunk merge",
@@ -343,7 +349,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       dump.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Unhappy-chunk merge",
@@ -351,7 +357,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       dump.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Activity-level merge",
@@ -359,7 +365,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       dump.activities,
-      scoringOptions
+      scoringOptions,
     );
   }
 
@@ -372,13 +378,9 @@ const runHarness = async () => {
     const scoringOptions = scenario.scoring ?? DEFAULT_SCORING_OPTIONS;
     const prefs = normalizePreferences(
       scenario.studentPreferences,
-      scenario.activities
-    );
-    const seeds = buildSeeds(
-      prefs,
       scenario.activities,
-      scoringOptions
     );
+    const seeds = buildSeeds(prefs, scenario.activities, scoringOptions);
     console.log(`\nScenario: ${scenario.name}`);
     reportImprove(seeds, prefs, scenario.activities, scoringOptions);
     runGA(
@@ -387,7 +389,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       scenario.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Smart merge",
@@ -395,7 +397,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       scenario.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Agreement-first merge",
@@ -403,7 +405,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       scenario.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Cohort-chunk merge",
@@ -411,7 +413,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       scenario.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Happy-chunk merge",
@@ -419,7 +421,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       scenario.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Unhappy-chunk merge",
@@ -427,7 +429,7 @@ const runHarness = async () => {
       seeds,
       prefs,
       scenario.activities,
-      scoringOptions
+      scoringOptions,
     );
     runGA(
       "Activity-level merge",
@@ -435,17 +437,13 @@ const runHarness = async () => {
       seeds,
       prefs,
       scenario.activities,
-      scoringOptions
+      scoringOptions,
     );
   }
 };
 
 describe("GA strategy harness", () => {
-  test(
-    "report",
-    { timeout: 20000 },
-    async () => {
-      await withSeededRandom(42, async () => runHarness());
-    }
-  );
+  test("report", { timeout: 20000 }, async () => {
+    await withSeededRandom(42, async () => runHarness());
+  });
 });

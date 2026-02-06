@@ -48,23 +48,27 @@ export const scoreSchedule = (
   schedule: Schedule,
   studentPreferences: StudentPreferences[],
   scoringOptions: ScoringOptions = DEFAULT_SCORING_OPTIONS,
+  activities?: Activity[],
 ): number => {
   return scoreScheduleWithBreakdown(
     schedule,
     studentPreferences,
     scoringOptions,
+    activities,
   ).totalScore;
 };
 
 export type ScheduleScoreBreakdown = {
   totalScore: number;
   perStudentScores: Map<string, number>;
+  closedActivityCount?: number;
 };
 
 export const scoreScheduleWithBreakdown = (
   schedule: Schedule,
   studentPreferences: StudentPreferences[],
   scoringOptions: ScoringOptions = DEFAULT_SCORING_OPTIONS,
+  activities?: Activity[],
 ): ScheduleScoreBreakdown => {
   // Precompute studentPreferences map
   const preferencesMap = new Map(
@@ -173,8 +177,24 @@ export const scoreScheduleWithBreakdown = (
     totalScore += score;
   }
 
+  // Apply closed activity penalty if activities are provided
+  let closedActivityCount = 0;
+  if (activities && scoringOptions.closedActivityPenalty > 0) {
+    for (const activityInfo of activities) {
+      const roster = activityRosters.get(activityInfo.activity);
+      const count = roster ? roster.size : 0;
+      const minSize = activityInfo.minSize || 0;
+      // Activity is "closed" if it has 0 students or is below minSize
+      if (count === 0 || (count > 0 && count < minSize)) {
+        closedActivityCount++;
+      }
+    }
+    totalScore -= closedActivityCount * scoringOptions.closedActivityPenalty;
+  }
+
   return {
     totalScore: Math.floor(totalScore),
     perStudentScores,
+    closedActivityCount,
   };
 };

@@ -226,7 +226,7 @@ async function generateStarters(
     if (!running) {
       postMessage({
         type: "stopped",
-        message: "Interrupted after generating ${i} schedules",
+        message: `Interrupted after generating ${i} schedules`,
         complete: true,
       });
       return;

@@ -27,7 +27,7 @@ export const createScheduleInfo = (
 
   return {
     schedule,
-    score: scoreSchedule(schedule, studentPreferences, scoringOptions),
+    score: scoreSchedule(schedule, studentPreferences, scoringOptions, activities),
     invalid: validateSchedule(schedule, activities),
     alg,
     id: scheduleToId(schedule, activities, isPeerOnlyMode),
