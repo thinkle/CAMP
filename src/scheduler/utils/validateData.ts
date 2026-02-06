@@ -5,7 +5,8 @@ export type ValidationWarning = {
     | "type-mismatch"
     | "unknown-activity"
     | "unknown-peer"
-    | "capacity-insufficient";
+    | "capacity-insufficient"
+    | "invalid-weight";
   severity: "error" | "warning";
   message: string;
   details?: any;
@@ -193,6 +194,65 @@ export function validateCapacity(
 }
 
 /**
+ * Validates that all preference weights are numeric values.
+ * Catches spreadsheet errors like #N/A, #REF!, etc.
+ */
+export function validateWeights(
+  studentPreferences: StudentPreferences[]
+): ValidationWarning[] {
+  const warnings: ValidationWarning[] = [];
+  const invalidActivityWeights: { student: string; activity: string; weight: unknown }[] = [];
+  const invalidPeerWeights: { student: string; peer: string; weight: unknown }[] = [];
+
+  for (const student of studentPreferences) {
+    for (const pref of student.activity) {
+      if (typeof pref.weight !== "number" || isNaN(pref.weight)) {
+        invalidActivityWeights.push({
+          student: student.identifier,
+          activity: pref.activity,
+          weight: pref.weight,
+        });
+      }
+    }
+    for (const pref of student.peer) {
+      if (typeof pref.weight !== "number" || isNaN(pref.weight)) {
+        invalidPeerWeights.push({
+          student: student.identifier,
+          peer: pref.peer,
+          weight: pref.weight,
+        });
+      }
+    }
+  }
+
+  if (invalidActivityWeights.length > 0) {
+    warnings.push({
+      type: "invalid-weight",
+      severity: "error",
+      message: `${invalidActivityWeights.length} activity preference(s) have non-numeric weights (e.g., "#N/A" from spreadsheet errors)`,
+      details: {
+        count: invalidActivityWeights.length,
+        examples: invalidActivityWeights.slice(0, 5),
+      },
+    });
+  }
+
+  if (invalidPeerWeights.length > 0) {
+    warnings.push({
+      type: "invalid-weight",
+      severity: "error",
+      message: `${invalidPeerWeights.length} peer preference(s) have non-numeric weights (e.g., "#N/A" from spreadsheet errors)`,
+      details: {
+        count: invalidPeerWeights.length,
+        examples: invalidPeerWeights.slice(0, 5),
+      },
+    });
+  }
+
+  return warnings;
+}
+
+/**
  * Runs all validations and returns a combined list of warnings/errors.
  */
 export function validateData(
@@ -204,5 +264,6 @@ export function validateData(
     ...validateActivityReferences(activities, studentPreferences),
     ...validatePeerReferences(studentPreferences),
     ...validateCapacity(activities, studentPreferences),
+    ...validateWeights(studentPreferences),
   ];
 }

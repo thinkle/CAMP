@@ -1,11 +1,7 @@
 <script lang="ts">
   import { Button, FormItem, MiniButton, Tooltip } from "contain-css-svelte";
 
-  import type {
-    PreferenceData,
-    Schedule,
-    ScheduleInfo,
-  } from "./../types.ts";
+  import type { PreferenceData, Schedule, ScheduleInfo } from "./../types.ts";
 
   import {
     buildClusterInfoList,
@@ -82,7 +78,7 @@
           .map(
             (referenceScheduleId) =>
               scheduleMap.get(referenceScheduleId) ||
-              schedules.find((s) => s.id === referenceScheduleId)
+              schedules.find((s) => s.id === referenceScheduleId),
           )
           .filter(Boolean), // Removes any undefined values
       },

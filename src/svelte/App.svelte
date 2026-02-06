@@ -8,6 +8,7 @@
   import { buildLabel } from "../buildInfo";
 
   import { GoogleAppsScript } from "./gasApi";
+import { validateData } from "../scheduler/utils/validateData";
   import {
     Bar,
     Button,
@@ -77,7 +78,13 @@
     loadingFromSheets = true;
     data = await GoogleAppsScript.readData(keepEmpty);
     preferenceMode = data.preferenceMode;
-    dataWarnings = data.warnings ?? [];
+    // Combine server-side warnings with client-side validation
+    const serverWarnings = data.warnings ?? [];
+    const validationWarnings = validateData(data.activities, data.studentPreferences);
+    const validationMessages = validationWarnings.map(
+      (w) => `[${w.severity.toUpperCase()}] ${w.message}`
+    );
+    dataWarnings = [...serverWarnings, ...validationMessages];
     warningItems = buildWarningItems(dataWarnings);
     dismissedWarnings = new Set();
     console.log("CAMP_PREFERENCE_DATA", data);
