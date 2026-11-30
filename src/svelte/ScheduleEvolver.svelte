@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SEARCH_ACTIONS } from "./lib/searchActions";
   import {
     Accordion,
     Button,
@@ -121,18 +122,18 @@
     disabled={schedules.length < 4}
     on:click={() => evolveSmatteringOfTopSchedules()}
   >
-    Evolve Some Schedules
+    {SEARCH_ACTIONS.smattering}
   </Button>
   <Button
     disabled={schedules.length < 4 || clusters.length < 2}
     on:click={evolveUnexploredCluster}
   >
-    Evolve Unexplored Cluster
+    {SEARCH_ACTIONS.unexplored}
   </Button>
   <Button
     disabled={schedules.length < 4 || clusters.length < 2}
     on:click={() => crossbreedSmallClusters()}
   >
-    Crossbreed Small Clusters
+    {SEARCH_ACTIONS.crossbreed}
   </Button>
 </details>

@@ -3,6 +3,7 @@
 
   import type { PreferenceData } from "./../types.ts";
   import { algNames } from "../scheduler/hillclimbing/generator";
+  import { SEARCH_ACTIONS } from "./lib/searchActions";
 
   let generatorAlgs: string[] | undefined;
 
@@ -50,5 +51,5 @@
       {/each}
     </Select>
   </FormItem>
-  <Button primary on:click={generateSchedules}>Generate Schedules</Button>
+  <Button primary on:click={generateSchedules}>{SEARCH_ACTIONS.generate}</Button>
 </details>

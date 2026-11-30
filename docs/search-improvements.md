@@ -59,6 +59,13 @@ the best score, score gained when resuming an existing pool, new schedules found
 total schedules, and elapsed time. View schedules switches to Explore without
 clearing the result pool.
 
+Auto's current action, progress bar, and action history use the same operation
+names as the manual Build buttons. Those names are shared in
+`src/svelte/lib/searchActions.ts`. The expanded action history keeps the latest
+100 timestamped entries, including action starts, completions, skips, schedule
+counts, and best scores. It remains available after stopping a search; score
+history is separate.
+
 For layout and interaction checks, first run `npm run build-worker`, then start
 Vite and open `/mock/mock.html`. To use a private fixture instead of the default
 mock data, set `VITE_CAMP_DEV_DATA_URL` to its Vite-served JavaScript module URL.
