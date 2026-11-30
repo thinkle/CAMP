@@ -15,7 +15,8 @@ const isDev = Boolean((import.meta as any).env?.DEV);
 if (isDev) {
   const fileUrl = new URL("../../../data-dump.js", import.meta.url);
   const rawPath = fileUrl.pathname;
-  const fsUrl = rawPath.startsWith("/@fs/") ? rawPath : `/@fs${rawPath}`;
+  const fsUrl = (import.meta as any).env?.VITE_CAMP_DEV_DATA_URL
+    ?? (rawPath.startsWith("/@fs/") ? rawPath : `/@fs${rawPath}`);
   import(/* @vite-ignore */ fsUrl)
     .then((mod: any) => {
       const globalDump = (globalThis as any)[DATA_DUMP_GLOBAL];

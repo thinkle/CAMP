@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AutoBuild from "./AutoBuild.svelte";
   import LatestSchedules from "./LatestSchedules.svelte";
   import Clusterer from "./Clusterer.svelte";
 
@@ -28,6 +29,7 @@
   } from "./../types.ts";
   import { GoogleAppsScript } from "./gasApi";
   import { onMount } from "svelte";
+  import type { WorkerLike } from "./lib/workerPool";
   import { WorkerPool } from "./lib/workerPool";
   import { idToSchedule, scoreSchedule } from "../scheduler";
   import type { FamilyClusters } from "../scheduler/hillclimbing/clusterSchedules";
@@ -48,7 +50,7 @@
       }
     : null;
 
-  let worker: Worker | null = null;
+  let worker: WorkerLike | null = null;
 
   let workerMessages: {
     [key: string]: WorkerMessage;
@@ -73,90 +75,160 @@
     }
   };
 
+  let lastWorkerState: {
+    id: number;
+    running: boolean;
+    type:
+      | "generated"
+      | "started"
+      | "evolved"
+      | "error"
+      | "clustered"
+      | "stopped";
+    message: string;
+  } = {
+    id: 0,
+    running: false,
+    type: "stopped",
+    message: "Worker not started.",
+  };
+
   // Fetch the worker script and initialize the worker
-  const initializeWorker = async () => {
-    const workerScriptHtml = await GoogleAppsScript.getWorkerScript();
-    const textArea = document.createElement("textarea");
-    textArea.innerHTML = workerScriptHtml;
-    const workerScript = textArea.value;
+  const initializeWorkerIfNeeded = async () => {
+    if (worker) return; // Already initialized
 
-    // Create a Blob URL for the worker script
-    const blob = new Blob([workerScript], {
-      type: "application/javascript",
-    });
-    const blobUrl = URL.createObjectURL(blob);
+    try {
+      console.log("getWorkerScript starting...");
 
-    // Initialize the worker
-    worker = new WorkerPool(blobUrl, 4);
-    //worker = new Worker(blobUrl);
+      // Add a timeout to prevent hanging
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("getWorkerScript timeout")), 10000),
+      );
 
-    // Listen for messages from the worker
-    worker.onmessage = (event) => {
-      const message = event.data;
-      let id = message.id;
-      // Handle different message types from the worker
-      switch (message.type) {
-        case "started":
-          workerMessages[id] = message;
-          running = true;
-          break;
+      const workerScriptHtml = await Promise.race([
+        GoogleAppsScript.getWorkerScript(),
+        timeoutPromise,
+      ]);
+      console.log(
+        "getWorkerScript completed, length:",
+        workerScriptHtml?.length,
+      );
 
-        case "generated":
-          if (addSchedule(message.schedule)) {
+      const textArea = document.createElement("textarea");
+      textArea.innerHTML = workerScriptHtml;
+      const workerScript = textArea.value;
+
+      // Create a Blob URL for the worker script
+      const blob = new Blob([workerScript], {
+        type: "application/javascript",
+      });
+      const blobUrl = URL.createObjectURL(blob);
+
+      // Initialize the worker
+      worker = new WorkerPool(blobUrl, 4);
+      console.log("WorkerPool created successfully");
+
+      // Listen for messages from the worker
+      worker.onmessage = (event) => {
+        const message = event.data;
+        let id = message.id;
+        // Handle different message types from the worker
+        switch (message.type) {
+          case "started":
             workerMessages[id] = message;
-          } else {
-            workerMessages[id] = message;
-          }
-          break;
-
-        case "improved":
-          if (addSchedule(message.schedule)) {
-            workerMessages[id] = message;
-          } else {
-            workerMessages[id] = {
-              message: "Improvement yielded a duplicate...",
-              ...message,
+            running = true;
+            lastWorkerState = {
+              id: id,
+              running: running,
+              type: message.type,
+              message: message.message,
             };
-          }
-          break;
+            break;
 
-        case "evolved":
-          if (addSchedule(message.schedule)) {
+          case "generated":
+            if (addSchedule(message.schedule)) {
+              workerMessages[id] = message;
+            } else {
+              workerMessages[id] = message;
+            }
+            break;
+
+          case "improved":
+            if (addSchedule(message.schedule)) {
+              workerMessages[id] = message;
+            } else {
+              workerMessages[id] = {
+                message: "Improvement yielded a duplicate...",
+                ...message,
+              };
+            }
+            break;
+
+          case "evolved":
+            if (addSchedule(message.schedule)) {
+              workerMessages[id] = message;
+            } else {
+              workerMessages[id] = {
+                ...message,
+                text: "Evolution yielded a duplicate...",
+              };
+            }
+            break;
+
+          case "error":
             workerMessages[id] = message;
-          } else {
-            workerMessages[id] = {
-              ...message,
-              text: "Evolution yielded a duplicate...",
+            running = false;
+            lastWorkerState = {
+              id: id,
+              running: running,
+              type: message.type,
+              message: message.message,
             };
-          }
-          break;
+            break;
 
-        case "error":
-          workerMessages[id] = message;
-          running = false;
-          break;
+          case "doneImproving":
+            workerMessages[id] = message;
+            running = false;
+            lastWorkerState = {
+              id: id,
+              running: running,
+              type: message.type,
+              message: message.message,
+            };
+            break;
 
-        case "doneImproving":
-          workerMessages[id] = message;
-          running = false;
-          break;
+          case "stopped":
+            workerMessages[id] = message;
+            running = false;
+            lastWorkerState = {
+              id: id,
+              running: running,
+              type: message.type,
+              message: message.message,
+            };
+            break;
 
-        case "stopped":
-          workerMessages[id] = message;
-          running = false;
-          break;
+          case "clustered":
+            clusterMap = message.map;
+            workerMessages[id] = message;
+            running = false;
+            clustering = false;
+            lastWorkerState = {
+              id: id,
+              running: running,
+              type: message.type,
+              message: message.message,
+            };
+            break;
 
-        case "clustered":
-          clusterMap = message.map;
-          workerMessages[id] = message;
-          running = false;
-          clustering = false;
-          break;
-
-        default:
-          workerMessages[id] = message;
-      }
-    };
+          default:
+            workerMessages[id] = message;
+        }
+      };
+    } catch (error) {
+      console.error("Failed to initialize worker:", error);
+      worker = null;
+    }
   };
 
   // Stop the worker process
@@ -208,9 +280,10 @@
   };
 
   // Cleanup the worker on component unmount
-  onMount(() => {
-    console.log("Initializing worker...");
-    initializeWorker();
+  onMount(async () => {
+    console.log(
+      "WorkerManager mounted - worker will be initialized on first use",
+    );
 
     return () => {
       if (worker) {
@@ -224,7 +297,7 @@
   $: bestSchedule =
     schedules.length && schedules.reduce((a, b) => (a.score > b.score ? a : b));
 
-  let tab: "save" | "load" | "build" | "explore" = "build";
+  let tab: "auto" | "save" | "load" | "build" | "explore" = "auto";
 
   let clusterMap: FamilyClusters = new Map();
   let clusters: {
@@ -315,6 +388,9 @@
     style:--accordion-summary-open-fg="var(--material-color-blue-grey-50)"
   >
     <TabBar>
+      <TabItem active={tab == "auto"} on:click={() => (tab = "auto")}
+        >Auto</TabItem
+      >
       <TabItem active={tab == "build"} on:click={() => (tab = "build")}
         >Build</TabItem
       >
@@ -406,7 +482,31 @@
         <div>{saveBuildBusy}</div>
       {/if}
     </div>
+    <div class="content" class:visible={tab == "auto"}>
+      <AutoBuild
+        {stopWorker}
+        {worker}
+        initializeWorker={initializeWorkerIfNeeded}
+        {schedulerData}
+        {schedules}
+        {bestSchedule}
+        {mostRecentSchedule}
+        {rounds}
+        {lastWorkerState}
+        {clusters}
+        onExplore={() => (tab = "explore")}
+      />
+    </div>
     <div class="content" class:visible={tab == "build"}>
+      {#if schedules.length}
+        <LatestSchedules
+          {schedules}
+          {clusters}
+          {mostRecentSchedule}
+          {bestSchedule}
+          {improveSchedule}
+        />
+      {/if}
       <Accordion highlanderMode={false}>
         <BuildProgress {workerIds} {workerMessages} {stopWorker}
         ></BuildProgress>
@@ -429,7 +529,7 @@
         <ScheduleGenerator
           data={schedulerData}
           {worker}
-          {initializeWorker}
+          initializeWorker={initializeWorkerIfNeeded}
           setMessage={setWorkerMessage}
           {rounds}
         />
@@ -473,13 +573,6 @@
             {clusters}
             {mostRecentSchedule}
             {bestSchedule}
-          />
-          <LatestSchedules
-            {schedules}
-            {clusters}
-            {mostRecentSchedule}
-            {bestSchedule}
-            {improveSchedule}
           />
         {/if}
       </Accordion>
