@@ -13,6 +13,7 @@
     ClusterInfo,
   } from "./../types.ts";
   import ScheduleSummary from "./ScheduleSummary.svelte";
+  import { selectGoodSchedule } from "./lib/selectGoodSchedule";
 
   export let schedules;
   export let mostRecentSchedule: ScheduleInfo;
@@ -43,14 +44,8 @@
   };
 
   const improveAGoodSchedule = () => {
-    const averageScore =
-      schedules.reduce((a, b) => a + b.score, 0) / schedules.length;
-    const goodSchedules = schedules.filter((s) => s.score > averageScore);
-    if (goodSchedules.length > 0) {
-      const randomSchedule =
-        goodSchedules[Math.floor(Math.random() * goodSchedules.length)];
-      improveSchedule(randomSchedule);
-    }
+    const schedule = selectGoodSchedule(schedules);
+    if (schedule) improveSchedule(schedule);
   };
   let scheduleInfoTab: "best" | "recent" = "recent";
 

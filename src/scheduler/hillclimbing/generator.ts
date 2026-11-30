@@ -17,6 +17,7 @@ import { DEFAULT_SCORING_OPTIONS } from "../../types";
 import { scoreSchedule, validateSchedule } from "../scoring/scoreSchedule";
 import { scheduleToId } from "./scheduleSaver";
 import { createScheduleInfo } from "./scheduleInfo";
+import { improveSchedule } from "./improveSchedule";
 import { assignByMostConstrained } from "../heuristics/mostConstrainedHeuristic";
 import { healMinimumSize } from "../utils/healMinimumSize";
 import { withPrunedActivities } from "../heuristics/pruneThenHeuristic";
@@ -262,7 +263,13 @@ export function* generate(
   for (let i = 0; i < nrounds; i++) {
     for (let alg of myAssignFunctions) {
       try {
-        let shuffledPrefs = [...prefs];
+        // Some construction heuristics sort preference arrays in place.
+        // Isolate each run so one algorithm cannot change the next one's inputs.
+        let shuffledPrefs = prefs.map((student) => ({
+          ...student,
+          activity: student.activity.map((pref) => ({ ...pref })),
+          peer: student.peer.map((pref) => ({ ...pref })),
+        }));
         shuffledPrefs.sort(() => Math.random() - 0.5);
         let schedule = alg(shuffledPrefs, activities);
 
@@ -302,6 +309,16 @@ export function* generate(
           }
         }
 
+        // Small classroom searches can afford a short full-objective polish.
+        // Keep large camp-wide generation cheap; those use explicit Improve/Evolve.
+        if (prefs.length <= 32) {
+          const polished = improveSchedule(info.schedule, prefs, activities, 10, scoringOptions);
+          const polishedInfo = createScheduleInfo(
+            polished, prefs, activities, `${info.alg} + Polished`, 0, scoringOptions
+          );
+          if (!polishedInfo.invalid && polishedInfo.score > info.score) info = polishedInfo;
+        }
+
         if (!existingIds.has(info.id)) {
           existingIds.add(info.id);
           schedules.push(info);
@@ -330,7 +347,7 @@ export const generateSchedulesFromHeuristics = (
   for (let scheduleInfo of generate(
     prefs,
     activities,
-    10,
+    nrounds,
     undefined,
     scoringOptions
   )) {
