@@ -2,12 +2,10 @@ import type {
   Schedule,
   Activity,
   StudentPreferences,
-  ScheduleInfo,
   ScoringOptions,
 } from "../../types";
 import { DEFAULT_SCORING_OPTIONS } from "../../types";
-import { computeHappinessForStudent } from "../scoring/computeHappinessForStudent";
-import { scoreSchedule, validateSchedule } from "../scoring/scoreSchedule";
+import { scoreSchedule, scoreScheduleWithBreakdown, validateSchedule } from "../scoring/scoreSchedule";
 import { getCohorts } from "../heuristics/assignByCohorts";
 
 const getScheduleData = (
@@ -39,7 +37,7 @@ export const improveLeastHappyWithSwaps = (
   activities: Activity[],
   scoringOptions: ScoringOptions
 ): { schedule: Schedule; improved: boolean } => {
-  const currentScore = scoreSchedule(
+  const { totalScore: currentScore, perStudentScores } = scoreScheduleWithBreakdown(
     schedule,
     studentPreferences,
     scoringOptions,
@@ -51,18 +49,12 @@ export const improveLeastHappyWithSwaps = (
   let studentHappiness: {
     student: StudentPreferences;
     happiness: number;
-    mutualHappiness: number;
   }[] = [];
-  data.rosters.forEach((roster, activity) => {
+  data.rosters.forEach((roster) => {
     for (let student of roster) {
-      const happinessData = computeHappinessForStudent(
-        student,
-        activity,
-        roster
-      );
       studentHappiness.push({
         student: student,
-        ...happinessData,
+        happiness: perStudentScores.get(student.identifier) ?? 0,
       });
     }
   });
@@ -76,7 +68,7 @@ export const improveLeastHappyWithSwaps = (
     const currentActivity = currentAssignment?.activity;
 
     // Try direct moves first
-    for (const pref of unhappyStudent.activity.sort(
+    for (const pref of [...unhappyStudent.activity].sort(
       (a, b) => b.weight - a.weight
     )) {
       if (pref.activity === currentActivity) continue; // Skip current activity
@@ -102,22 +94,22 @@ export const improveLeastHappyWithSwaps = (
           scoringOptions,
           activities
         );
-        if (newScore > currentScore) {
+        if (newScore > currentScore && !validateSchedule(newSchedule, activities)) {
           return { schedule: newSchedule, improved: true };
         }
       }
     }
 
     // Try swaps if moves aren't possible
-    for (const pref of unhappyStudent.activity.sort(
+    for (const pref of [...unhappyStudent.activity].sort(
       (a, b) => b.weight - a.weight
     )) {
       const roster = data.rosters.get(pref.activity) || [];
       const capacity = activities.find(
         (a) => a.activity === pref.activity
       )?.capacity;
-      if (capacity === undefined || roster.length < capacity) {
-        continue; // Skip if not full
+      if (capacity === undefined || pref.activity === currentActivity) {
+        continue;
       }
 
       for (const otherStudentId of roster.map((s) => s.identifier)) {
@@ -143,7 +135,7 @@ export const improveLeastHappyWithSwaps = (
           scoringOptions,
           activities
         );
-        if (newScore > currentScore) {
+        if (newScore > currentScore && !validateSchedule(newSchedule, activities)) {
           return { schedule: newSchedule, improved: true };
         }
       }
@@ -209,12 +201,16 @@ export const improveByMovingCohorts = (
   activities: Activity[],
   scoringOptions: ScoringOptions
 ): { schedule: Schedule; improved: boolean } => {
+  const topChoices = new Map(studentPreferences.map((student) => [
+    student.identifier,
+    [...student.activity].sort((a, b) => b.weight - a.weight)[0]?.activity,
+  ]));
   // Step 1: Identify students who are not in their top choice but could move as a cohort
   const studentsNeedingMoves = studentPreferences.filter((student) => {
     const currentAssignment = schedule.find(
       (s) => s.student === student.identifier
     );
-    const topChoice = student.activity[0].activity; // Top choice activity
+    const topChoice = topChoices.get(student.identifier);
     const currentActivity = currentAssignment?.activity;
     const topChoiceInfo = activities.find((a) => a.activity === topChoice);
     if (!topChoiceInfo) {
@@ -233,7 +229,7 @@ export const improveByMovingCohorts = (
   const groupedByTopChoice: Map<string, string[]> = new Map();
 
   for (const student of studentsNeedingMoves) {
-    const topChoice = student.activity[0].activity;
+    const topChoice = topChoices.get(student.identifier)!;
     if (!groupedByTopChoice.has(topChoice)) {
       groupedByTopChoice.set(topChoice, []);
     }
@@ -274,7 +270,7 @@ export const improveByMovingCohorts = (
         activities
       );
       if (
-        newScore >
+        !validateSchedule(newSchedule, activities) && newScore >
         scoreSchedule(schedule, studentPreferences, scoringOptions, activities)
       ) {
         return { schedule: newSchedule, improved: true };
@@ -283,6 +279,39 @@ export const improveByMovingCohorts = (
   }
 
   return { schedule, improved };
+};
+
+/** Change a group's topic without passing through undersized intermediate groups.
+ * Also exchange whole rosters so full activities can trade topics without vacancy.
+ */
+export const improveByMovingWholeGroups = (
+  schedule: Schedule,
+  studentPreferences: StudentPreferences[],
+  activities: Activity[],
+  scoringOptions: ScoringOptions
+): { schedule: Schedule; improved: boolean } => {
+  let bestSchedule = schedule;
+  let bestScore = scoreSchedule(schedule, studentPreferences, scoringOptions, activities);
+  const occupied = new Set(schedule.map((assignment) => assignment.activity));
+  for (const source of occupied) {
+    for (const target of activities) {
+      if (target.activity === source) continue;
+      // An occupied target exchanges rosters. An empty one receives the source roster.
+      const exchange = occupied.has(target.activity);
+      const candidate = schedule.map((assignment) => {
+        if (assignment.activity === source) return { ...assignment, activity: target.activity };
+        if (exchange && assignment.activity === target.activity) return { ...assignment, activity: source };
+        return assignment;
+      });
+      if (validateSchedule(candidate, activities)) continue;
+      const score = scoreSchedule(candidate, studentPreferences, scoringOptions, activities);
+      if (score > bestScore) {
+        bestScore = score;
+        bestSchedule = candidate;
+      }
+    }
+  }
+  return { schedule: bestSchedule, improved: bestSchedule !== schedule };
 };
 
 export const improveScheduleLegacy = (
@@ -384,6 +413,12 @@ export const improveSchedule = (
           activities,
           scoringOptions
         ).schedule,
+    },
+    {
+      name: "Whole Group",
+      fn: (s) => improveByMovingWholeGroups(
+        s, studentPreferences, activities, scoringOptions
+      ).schedule,
     },
     {
       name: "Mutate + Least Happy",
