@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 data-dump.js
+.camp-preview/
 
 # Editor directories and files
 .vscode/*
