@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Button, Table } from "contain-css-svelte";
+  import { Button, Table, Progress } from "contain-css-svelte";
   import { onDestroy, tick } from "svelte";
+  import { SEARCH_ACTIONS, type SearchAction } from "./lib/searchActions";
   import type { WorkerLike } from "./lib/workerPool";
   import type {
     ScheduleInfo,
@@ -41,6 +42,8 @@
 
   let autoBuildRunning = false;
   let autoBuildStep: "idle" | "generate" | "evolve" | "cluster" = "idle";
+  let currentAction: SearchAction = "generate";
+  let actionRunning = false;
   let myWorkerIds = new Set<number>();
   let lastSeenWorkerId = 0;
   let evolveStrategy: "smattering" | "unexplored" | "crossbreed" = "smattering";
@@ -59,9 +62,7 @@
   $: schedulesFound = Math.max(0, schedules.length - startingScheduleCount);
   $: scoreGain = startingBestScore !== null && bestSchedule
     ? bestSchedule.score - startingBestScore : null;
-  $: phaseLabel = autoBuildStep === "generate" ? "Finding starting schedules"
-    : autoBuildStep === "cluster" ? "Comparing schedules"
-    : autoBuildStep === "evolve" ? "Searching for better schedules" : "";
+  $: phaseLabel = SEARCH_ACTIONS[currentAction];
 
   let lastBestId = "";
   let lastBestScore = -Infinity; // Track actual score to detect real improvements
@@ -77,6 +78,8 @@
     strategy?: string;
     action: string;
     details?: string;
+    bestScore?: number;
+    scheduleCount: number;
   };
   let activityLog: LogEntry[] = [];
 
@@ -93,6 +96,8 @@
         action,
         details,
         strategy,
+        bestScore: bestSchedule?.score,
+        scheduleCount: schedules.length,
       },
       ...activityLog,
     ];
@@ -206,6 +211,9 @@
       handlingStagnation = false;
 
       if (worker && schedulerData && schedules.length >= 4) {
+        currentAction = "cluster";
+        actionRunning = true;
+        addLog("cluster", SEARCH_ACTIONS.cluster, `${schedules.length} schedules`);
         const workerId = worker.postMessage({
           type: "cluster",
           payload: {
@@ -262,6 +270,7 @@
     currentStrategyStartTime = new Date(); // Start timing this strategy
 
     if (worker && schedulerData) {
+      currentAction = evolveStrategy;
       // Rotate through evolution strategies
       let schedulesToEvolve: ScheduleInfo[] = [];
       if (evolveStrategy === "smattering") {
@@ -275,12 +284,6 @@
           50,
           15 + Math.floor(evolutionCycleCount / 3) * 10,
         );
-        addLog(
-          "evolve",
-          "Starting evolution",
-          `${schedulesToEvolve.length} schedules (cycle ${evolutionCycleCount})`,
-          "smattering",
-        );
         evolveStrategy = "unexplored";
       } else if (evolveStrategy === "unexplored") {
         schedulesToEvolve = selectUnexploredCluster(clusters);
@@ -292,12 +295,6 @@
         evolvePopulationSize = Math.min(
           50,
           15 + Math.floor(evolutionCycleCount / 3) * 10,
-        );
-        addLog(
-          "evolve",
-          "Starting evolution",
-          `${schedulesToEvolve.length} schedules (cycle ${evolutionCycleCount})`,
-          "unexplored",
         );
         evolveStrategy = "crossbreed";
       } else {
@@ -311,16 +308,13 @@
           50,
           15 + Math.floor(evolutionCycleCount / 3) * 10,
         );
-        addLog(
-          "evolve",
-          "Starting evolution",
-          `${schedulesToEvolve.length} schedules (cycle ${evolutionCycleCount})`,
-          "crossbreed",
-        );
         evolveStrategy = "smattering";
       }
 
       if (schedulesToEvolve.length > 0) {
+        actionRunning = true;
+        addLog("evolve", SEARCH_ACTIONS[currentAction],
+          `${schedulesToEvolve.length} schedules (cycle ${evolutionCycleCount})`, currentAction);
         const workerId = worker.postMessage({
           type: "evolve",
           payload: {
@@ -339,11 +333,16 @@
         );
         if (workerId) myWorkerIds.add(workerId);
       } else {
+        addLog("evolve", `Skipped ${SEARCH_ACTIONS[currentAction]}`,
+          "No eligible schedules for this action.", currentAction);
         console.log(
           "AutoBuild: No schedules to evolve after clustering, generating more...",
         );
         // If we can't find schedules to evolve, try generating more
         autoBuildStep = "generate";
+        currentAction = "generate";
+        actionRunning = true;
+        addLog("generate", SEARCH_ACTIONS.generate, `All algorithms, ${rounds} rounds`);
         const workerId = worker.postMessage({
           type: "generate",
           payload: {
@@ -393,10 +392,13 @@
     improvementRecord = [];
     autoBuildRunning = true;
     myWorkerIds.clear();
-    addLog("start", "AutoBuild started");
+    addLog("start", "Search started");
     // Step 1: Generate
     if (worker && schedulerData) {
       autoBuildStep = "generate";
+      currentAction = "generate";
+      actionRunning = true;
+      addLog("generate", SEARCH_ACTIONS.generate, `All algorithms, ${rounds} rounds`);
       const workerId = worker.postMessage({
         type: "generate",
         payload: {
@@ -419,9 +421,10 @@
   const stopAutoBuild = () => {
     autoBuildRunning = false;
     autoBuildStep = "idle";
+    actionRunning = false;
     searchStoppedAt = Date.now();
     waitingForClustersToUpdate = false;
-    addLog("stop", "AutoBuild stopped by user");
+    addLog("stop", "Search stopped", `Last action: ${SEARCH_ACTIONS[currentAction]}`);
     for (let workerId of myWorkerIds) {
       stopWorker(workerId);
     }
@@ -453,19 +456,22 @@
       return;
     }
     if (autoBuildStep === "generate" && message.type === "stopped") {
+      actionRunning = false;
       // Generation done, now cluster
       myWorkerIds.clear();
       addLog(
         "generate",
-        "Generation complete",
+        `${SEARCH_ACTIONS.generate} finished`,
         `${schedules.length} schedules`,
       );
 
       if (worker && schedulerData && schedules.length >= 4) {
         autoBuildStep = "cluster";
+        currentAction = "cluster";
+        actionRunning = true;
         addLog(
           "cluster",
-          "Starting clustering",
+          SEARCH_ACTIONS.cluster,
           `${schedules.length} schedules`,
         );
         const workerId = worker.postMessage({
@@ -488,12 +494,13 @@
         stopAutoBuild();
       }
     } else if (autoBuildStep === "cluster" && message.type === "clustered") {
+      actionRunning = false;
       // Clustering done, now evolve
       myWorkerIds.clear();
       // Note: clusters prop updates after this handler runs, so we wait for it
       addLog(
         "cluster",
-        "Clustering complete",
+        `${SEARCH_ACTIONS.cluster} finished`,
         `${schedules.length} schedules clustered`,
       );
 
@@ -504,9 +511,12 @@
       } else {
         console.log("AutoBuild: Not enough data to evolve, waiting...");
       }
+    } else if (autoBuildStep === "evolve" && message.type === "stopped") {
+      actionRunning = false;
+      myWorkerIds.delete(message.id);
+      addLog("evolve", `${SEARCH_ACTIONS[currentAction]} finished`, message.message);
     }
-    // Note: We don't handle evolution completion messages explicitly.
-    // Evolution runs in background and stagnation detection handles moving to next strategy.
+    // Stagnation detection advances to the next action after completed evolution.
   };
 
   onDestroy(() => {
@@ -525,10 +535,13 @@
   {/if}
 
   <p class="search-status" aria-live="polite">
-    {#if autoBuildRunning}{phaseLabel}…
+    {#if autoBuildRunning}{phaseLabel}{actionRunning ? "…" : " — complete"}
     {:else if searchStartedAt !== null}Search stopped. Your best schedules are kept.
     {:else}Ready to search.{/if}
   </p>
+  {#if autoBuildRunning && actionRunning}
+    <Progress state="inprogress" indeterminate={true} />
+  {/if}
   {#if searchError}<p role="alert">{searchError}</p>{/if}
 
   {#if searchStartedAt !== null || bestSchedule}
@@ -546,6 +559,23 @@
   {/if}
 
   {#if bestSchedule}<Button on:click={onExplore}>View schedules</Button>{/if}
+
+  {#if activityLog.length > 0}
+    <details open class="action-history">
+      <summary>Action history ({activityLog.length})</summary>
+      <ol>
+        {#each activityLog as entry}
+          <li>
+            <div><time>{entry.time.toLocaleTimeString()}</time> <strong>{entry.action}</strong></div>
+            {#if entry.details}<div>{entry.details}</div>{/if}
+            <div class="action-result">
+              {entry.scheduleCount} schedules{entry.bestScore !== undefined ? ` · Best score ${entry.bestScore}` : ""}
+            </div>
+          </li>
+        {/each}
+      </ol>
+    </details>
+  {/if}
 
   {#if improvementRecord.length > 0}
     <details>
@@ -566,4 +596,8 @@
   .auto-build-controls :global(table) { width: 100%; }
   .auto-build-controls :global(th) { text-align: left; }
   .auto-build-controls :global(td) { text-align: right; }
+  .action-history { margin-top: 0.75rem; }
+  .action-history ol { max-height: 16rem; overflow-y: auto; list-style: none; padding: 0; margin: 0.5rem 0; }
+  .action-history li { padding: 0.5rem 0; border-bottom: 1px solid var(--border-color, #ccc); overflow-wrap: anywhere; }
+  .action-history time, .action-result { font-size: 0.85em; }
 </style>

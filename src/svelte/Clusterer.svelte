@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Button, FormItem, MiniButton, Tooltip } from "contain-css-svelte";
+  import { SEARCH_ACTIONS } from "./lib/searchActions";
 
   import type { PreferenceData, Schedule, ScheduleInfo } from "./../types.ts";
 
@@ -94,7 +95,7 @@
     sendClusterBatch();
   }}
 >
-  Find Clusters
+  {SEARCH_ACTIONS.cluster}
 </Button>
 
 <Tooltip
