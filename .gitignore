@@ -11,7 +11,10 @@ node_modules
 dist
 dist-ssr
 *.local
-data-dump.js
+# Real student data: never commit (repo is public)
+data-dump*.js
+schedule-*.json
+*.csv
 .camp-preview/
 
 # Editor directories and files

@@ -1,18 +1,31 @@
+/* Theme matches the published add-on (contain-css-svelte 0.0.16 look):
+   dark grey body text, green headings, brown-500 active tabs/accordions,
+   brown-100 inactive tabs and secondary controls. contain-css-svelte 0.1.x
+   reads --fg for body text and no longer falls back from active tabs to
+   --primary-bg, so those are pinned explicitly below. */
 #app {
   --primary-bg: var(--material-color-brown-500);
   --primary-fg: var(--material-color-brown-50);
-  --fg: var(--material-color-green-900);
+  --fg: var(--material-color-grey-800);
   --bg: #fff;
   --white: #fff;
   --black: var(--material-color-brown-900);
   --heading-fg: var(--material-color-green-700);
   --secondary-bg: var(--material-color-brown-100);
   --secondary-fg: var(--material-color-brown-900);
-  --control-bg: var(--material-color-light-blue-200);
-  --control-fg: var(--material-color-light-blue-900);
+  --control-bg: var(--secondary-bg);
+  --control-fg: var(--secondary-fg);
   --surface-bg: var(--material-color-brown-50);
   --surface-fg: var(--fg);
   --container-bg: var(--material-color-brown-50);
+  --link-fg: var(--material-color-green-800);
+
+  --tab-bg: var(--secondary-bg);
+  --tab-fg: var(--secondary-fg);
+  --tab-active-bg: var(--primary-bg);
+  --tab-active-fg: var(--primary-fg);
+  --tab-recess-amount: 0%;
+
   --accordion-icon: "+";
   --accordion-icon-transform: rotate(45deg);
   --heading-margin-top: 0;

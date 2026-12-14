@@ -31,6 +31,16 @@ const getScheduleData = (
   };
 };
 
+/** A valid schedule must stay valid. An invalid one (for example, a construction
+ * heuristic that left a group under its minimum) may take any score gain: insisting
+ * on validity from an invalid start rejects every candidate, so the search scores
+ * all of them (tens of thousands for a camp-sized roster) and changes nothing. */
+const acceptsValidity = (
+  startValid: boolean,
+  candidate: Schedule,
+  activities: Activity[]
+): boolean => !startValid || !validateSchedule(candidate, activities);
+
 export const improveLeastHappyWithSwaps = (
   schedule: Schedule,
   studentPreferences: StudentPreferences[],
@@ -43,6 +53,7 @@ export const improveLeastHappyWithSwaps = (
     scoringOptions,
     activities
   );
+  const startValid = !validateSchedule(schedule, activities);
   let data = getScheduleData(schedule, studentPreferences);
 
   // Sort students by happiness (ascending)
@@ -94,7 +105,7 @@ export const improveLeastHappyWithSwaps = (
           scoringOptions,
           activities
         );
-        if (newScore > currentScore && !validateSchedule(newSchedule, activities)) {
+        if (newScore > currentScore && acceptsValidity(startValid, newSchedule, activities)) {
           return { schedule: newSchedule, improved: true };
         }
       }
@@ -135,7 +146,7 @@ export const improveLeastHappyWithSwaps = (
           scoringOptions,
           activities
         );
-        if (newScore > currentScore && !validateSchedule(newSchedule, activities)) {
+        if (newScore > currentScore && acceptsValidity(startValid, newSchedule, activities)) {
           return { schedule: newSchedule, improved: true };
         }
       }
@@ -205,6 +216,8 @@ export const improveByMovingCohorts = (
     student.identifier,
     [...student.activity].sort((a, b) => b.weight - a.weight)[0]?.activity,
   ]));
+  const startValid = !validateSchedule(schedule, activities);
+  const currentScore = scoreSchedule(schedule, studentPreferences, scoringOptions, activities);
   // Step 1: Identify students who are not in their top choice but could move as a cohort
   const studentsNeedingMoves = studentPreferences.filter((student) => {
     const currentAssignment = schedule.find(
@@ -270,8 +283,8 @@ export const improveByMovingCohorts = (
         activities
       );
       if (
-        !validateSchedule(newSchedule, activities) && newScore >
-        scoreSchedule(schedule, studentPreferences, scoringOptions, activities)
+        acceptsValidity(startValid, newSchedule, activities) && newScore >
+        currentScore
       ) {
         return { schedule: newSchedule, improved: true };
       }
@@ -442,15 +455,18 @@ export const improveSchedule = (
     },
   ];
 
+  let currentValid = !validateSchedule(current, activities);
   let iterations = 0;
   while (iterations < maxIterations) {
     let bestSchedule = current;
     let bestScore = currentScore;
+    let bestValid = currentValid;
 
     for (const strategy of strategies) {
       const candidate = strategy.fn(current);
-      const invalid = validateSchedule(candidate, activities);
-      if (invalid) {
+      const candidateValid = !validateSchedule(candidate, activities);
+      // Never give up validity; from an invalid start, reaching validity wins outright.
+      if (bestValid && !candidateValid) {
         continue;
       }
       const candidateScore = scoreSchedule(
@@ -459,18 +475,20 @@ export const improveSchedule = (
         scoringOptions,
         activities
       );
-      if (candidateScore > bestScore) {
+      if ((candidateValid && !bestValid) || candidateScore > bestScore) {
         bestScore = candidateScore;
         bestSchedule = candidate;
+        bestValid = candidateValid;
       }
     }
 
-    if (bestScore <= currentScore) {
+    if (bestSchedule === current) {
       break;
     }
 
     current = bestSchedule;
     currentScore = bestScore;
+    currentValid = bestValid;
     iterations += 1;
   }
 

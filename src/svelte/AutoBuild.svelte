@@ -2,7 +2,7 @@
   import Progress from "./Progress.svelte";
   import { Button, Table } from "contain-css-svelte";
   import { onDestroy, tick } from "svelte";
-  import { SEARCH_ACTIONS, type SearchAction } from "./lib/searchActions";
+  import { SEARCH_ACTIONS, SEARCH_PROGRESS, type SearchAction } from "./lib/searchActions";
   import type { WorkerLike } from "./lib/workerPool";
   import type {
     ScheduleInfo,
@@ -63,7 +63,7 @@
   $: schedulesFound = Math.max(0, schedules.length - startingScheduleCount);
   $: scoreGain = startingBestScore !== null && bestSchedule
     ? bestSchedule.score - startingBestScore : null;
-  $: phaseLabel = SEARCH_ACTIONS[currentAction];
+  $: phase = SEARCH_PROGRESS[currentAction];
 
   let lastBestId = "";
   let lastBestScore = -Infinity; // Track actual score to detect real improvements
@@ -536,7 +536,8 @@
   {/if}
 
   <p class="search-status" aria-live="polite">
-    {#if autoBuildRunning}{phaseLabel}{actionRunning ? "…" : " — complete"}
+    {#if autoBuildRunning && actionRunning}<strong>{phase.verb}…</strong>{#if phase.detail}{" "}<span class="phase-detail">({phase.detail})</span>{/if}
+    {:else if autoBuildRunning}Choosing the next step…
     {:else if searchStartedAt !== null}Search stopped. Your best schedules are kept.
     {:else}Ready to search.{/if}
   </p>
@@ -594,6 +595,7 @@
 <style>
   .auto-build-controls { padding-top: 0.5rem; }
   .search-status { margin: 0.75rem 0; }
+  .phase-detail { font-size: 0.9em; }
   .auto-build-controls :global(table) { width: 100%; }
   .auto-build-controls :global(th) { text-align: left; }
   .auto-build-controls :global(td) { text-align: right; }

@@ -8,3 +8,12 @@ export const SEARCH_ACTIONS = {
 } as const;
 
 export type SearchAction = keyof typeof SEARCH_ACTIONS;
+
+/** What automatic search shows while an action is running ("Generating…"). */
+export const SEARCH_PROGRESS: Record<SearchAction, { verb: string; detail?: string }> = {
+  generate: { verb: "Generating" },
+  cluster: { verb: "Categorizing" },
+  smattering: { verb: "Evolving", detail: "top schedules" },
+  unexplored: { verb: "Evolving", detail: "an unexplored cluster" },
+  crossbreed: { verb: "Evolving", detail: "crossbreeding small clusters" },
+};
