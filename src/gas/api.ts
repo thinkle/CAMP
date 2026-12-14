@@ -14,7 +14,11 @@ export { readData } from "./readData";
 
 export { addMockData } from "./mockData";
 
-export { setupPreferencesSheet, setupActivitiesSheet } from "./setupSheets";
+export {
+  setupPreferencesSheet,
+  setupActivitiesSheet,
+  setupGroupsSheets,
+} from "./setupSheets";
 
 export function areDataSheetsSetup() {
   let ss = SpreadsheetApp.getActiveSpreadsheet();

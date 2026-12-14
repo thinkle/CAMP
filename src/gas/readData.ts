@@ -14,6 +14,7 @@ import {
   getActivitiesSheet,
   getPreferencesSheet,
   getUniversalPrefsData,
+  getGroupsData,
   getScoringSettingsSheet,
   ID_HEADER,
   IDCOL,
@@ -21,6 +22,7 @@ import {
   STARTER_COLS,
 } from "./setupSheets";
 import { activityColumnName, peerColumnName } from "./constants";
+import { applyGroupPreferences } from "../scheduler/utils/groupPreferences";
 
 /**
  * Reads data from the "Activities" sheet and the "Preferences" sheet,
@@ -164,6 +166,7 @@ export function readData(keepEmpty = false): PreferenceData {
   })();
 
   let studentPreferences: StudentPreferences[] = [];
+  const manuallyPlaced = new Set<string>();
   let sawActivityPreferenceColumn = false;
   let invalidPeerCount = 0;
   let invalidActivityCount = 0;
@@ -268,6 +271,7 @@ export function readData(keepEmpty = false): PreferenceData {
     }
 
     if (overrideValue) {
+      manuallyPlaced.add(identifierValue);
       studentPreferences.push({
         identifier: identifierValue,
         activity: [{ activity: overrideValue, weight: 1000 }],
@@ -286,6 +290,7 @@ export function readData(keepEmpty = false): PreferenceData {
     ? "activities-and-peers"
     : "peer-only";
 
+  const allIdentifiers = new Set(studentPreferences.map((s) => s.identifier));
   if (!keepEmpty) {
     studentPreferences = studentPreferences.filter(
       (student) => student.activity.length > 0 || student.peer.length > 0
@@ -369,20 +374,62 @@ export function readData(keepEmpty = false): PreferenceData {
     }
   }
 
+  // Universal + group preferences. Applied after empty students are dropped,
+  // so a group never pulls in a student who hasn't responded.
+  const { memberships, groupPreferences } = getGroupsData(warnings);
   if (preferenceMode !== "peer-only") {
     const universalPreferences = getUniversalPrefsData(warnings);
-    // Add universal preferences to each student
-    for (let student of studentPreferences) {
-      for (let pref of universalPreferences) {
-        if (pref.activity) {
-          if (student.activity.find((a) => a.activity === pref.activity)) {
-            continue;
-          } else {
-            student.activity.push({ ...pref });
-          }
-        }
-      }
+    const unknownGroupActivities = [
+      ...new Set(
+        groupPreferences
+          .map((p) => p.activity)
+          .filter((a) => !activities.some((act) => act.activity === a))
+      ),
+    ];
+    if (unknownGroupActivities.length) {
+      warn(
+        "Group Preferences: activities not on the Activities sheet (rows skipped)",
+        unknownGroupActivities
+      );
     }
+    const knownGroupPreferences = groupPreferences.filter(
+      (p) => !unknownGroupActivities.includes(p.activity)
+    );
+    const unknownMembers = [
+      ...new Set(
+        memberships
+          .map((m) => m.student)
+          .filter((name) => !allIdentifiers.has(name))
+      ),
+    ];
+    if (unknownMembers.length) {
+      warn(
+        `Groups: ${unknownMembers.length} name(s) not found in Preferences`,
+        unknownMembers.slice(0, 10)
+      );
+    }
+    const definedGroups = new Set(knownGroupPreferences.map((p) => p.group));
+    const undefinedGroups = [
+      ...new Set(
+        memberships.map((m) => m.group).filter((g) => !definedGroups.has(g))
+      ),
+    ];
+    if (undefinedGroups.length) {
+      warn("Groups: groups with no rows in Group Preferences", undefinedGroups);
+    }
+    const applied = applyGroupPreferences({
+      students: studentPreferences,
+      universal: universalPreferences,
+      memberships,
+      groupPreferences: knownGroupPreferences,
+      manuallyPlaced,
+    });
+    studentPreferences = applied.students;
+    applied.warnings.forEach((w) => warn(w));
+  } else if (groupPreferences.length) {
+    warn(
+      "Group Preferences are ignored in peer-only mode (there are no activity preferences)."
+    );
   }
 
   const scoringOptions = readScoringSettings();

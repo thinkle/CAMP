@@ -49,6 +49,16 @@
     state = "done";
   };
 
+  const doGroups = async () => {
+    state = "running";
+    try {
+      await GoogleAppsScript.setupGroupsSheets();
+    } catch (e) {
+      error = e;
+    }
+    state = "done";
+  };
+
   const doActivities = async () => {
     state = "running";
     try {
@@ -126,6 +136,18 @@
       For default values for all students who don't specify an activity -- let's
       you say that certain activities should be preferred or not preferred for
       students who don't sign up for them.
+    </p>
+  </FormItem>
+  <FormItem>
+    <Button disabled={state == "running"} primary on:click={doGroups}
+      >Set Up Groups Sheets</Button
+    >
+    <p>
+      Adds "Groups" (student | group) and "Group Preferences" (group | activity
+      | weight | mode). <b>override</b> replaces a student's own weight even for
+      an activity they asked for (e.g. -50000 to ban off-campus trips);
+      <b>default</b> applies only to activities the student didn't list (e.g.
+      senior fallbacks). Optional: without these sheets nothing changes.
     </p>
   </FormItem>
   <FormItem>

@@ -1,4 +1,9 @@
 import { ActivityPreference, DEFAULT_SCORING_OPTIONS } from "../types";
+import type {
+  GroupMembership,
+  GroupPreference,
+} from "../scheduler/utils/groupPreferences";
+import { parseGroupMode } from "../scheduler/utils/groupPreferences";
 import {
   activityColumnName,
   preferenceSheetName,
@@ -6,6 +11,8 @@ import {
   universalPrefsSheetName,
   buildDataSheetName,
   scoringSettingsSheetName,
+  groupsSheetName,
+  groupPrefsSheetName,
 } from "./constants";
 
 const log = (...args: unknown[]) => {
@@ -384,4 +391,140 @@ export function setupUniversalPrefsSheet(
   sheet.getRange(1, 1, 1, columns.length).setValues([columns]);
   sheet.setFrozenRows(1);
   sheet.setFrozenColumns(1);
+}
+
+// ---------------------------------------------------------------------------
+// Groups: optional. Spreadsheets without these sheets behave exactly as before.
+// ---------------------------------------------------------------------------
+const GROUPS_HEADERS = ["student", "group"];
+const GROUP_PREFS_HEADERS = ["group", "activity", "weight", "mode"];
+
+/** Create the Groups and Group Preferences sheets if missing; never clears data. */
+export function setupGroupsSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  let groups = ss.getSheetByName(groupsSheetName);
+  if (!groups) groups = ss.insertSheet(groupsSheetName);
+  if (!groups.getRange(1, 1).getValue()) {
+    groups.getRange(1, 1, 1, GROUPS_HEADERS.length).setValues([GROUPS_HEADERS]);
+    groups
+      .getRange(1, 1)
+      .setNote(
+        "One row per student per group. A student can be in several groups. Names must match the Preferences identifier column exactly. Rows can be filled by formula (e.g. FILTER on a conduct or grade column)."
+      );
+  }
+  groups.setFrozenRows(1);
+
+  let prefs = ss.getSheetByName(groupPrefsSheetName);
+  if (!prefs) prefs = ss.insertSheet(groupPrefsSheetName);
+  if (!prefs.getRange(1, 1).getValue()) {
+    prefs
+      .getRange(1, 1, 1, GROUP_PREFS_HEADERS.length)
+      .setValues([GROUP_PREFS_HEADERS]);
+    prefs
+      .getRange(1, 4)
+      .setNote(
+        "override: replaces the student's own weight, even for an activity they requested (use a large negative weight such as -50000 to ban).\ndefault: applies only if the student did not list the activity (blank means default)."
+      );
+  }
+  prefs.setFrozenRows(1);
+  const modeRule = SpreadsheetApp.newDataValidation()
+    .requireValueInList(["override", "default"], true)
+    .setAllowInvalid(false)
+    .build();
+  prefs.getRange(2, 4, prefs.getMaxRows() - 1, 1).setDataValidation(modeRule);
+  const activitiesSheet = ss.getSheetByName(activitySheetName);
+  if (activitiesSheet) {
+    const activityRule = SpreadsheetApp.newDataValidation()
+      .requireValueInRange(activitiesSheet.getRange("A2:A"), true)
+      .setAllowInvalid(true)
+      .build();
+    prefs
+      .getRange(2, 2, prefs.getMaxRows() - 1, 1)
+      .setDataValidation(activityRule);
+  }
+  return true;
+}
+
+const headerIndexes = (headerRow: unknown[], wanted: string[]) =>
+  wanted.map((name) =>
+    headerRow.findIndex(
+      (cell) => String(cell ?? "").trim().toLowerCase() === name
+    )
+  );
+
+/**
+ * Read group memberships and group preferences. Returns empty lists (and no
+ * warnings) when the sheets don't exist, so old spreadsheets keep working.
+ */
+export function getGroupsData(warnings: string[]): {
+  memberships: GroupMembership[];
+  groupPreferences: GroupPreference[];
+} {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const memberships: GroupMembership[] = [];
+  const groupPreferences: GroupPreference[] = [];
+
+  const groupsSheet = ss.getSheetByName(groupsSheetName);
+  if (groupsSheet) {
+    const data = groupsSheet.getDataRange().getValues();
+    const [studentIdx, groupIdx] = headerIndexes(data[0] ?? [], GROUPS_HEADERS);
+    if (studentIdx === -1 || groupIdx === -1) {
+      warnings.push(
+        `${groupsSheetName}: expected headers "student" and "group"; sheet ignored.`
+      );
+    } else {
+      for (let i = 1; i < data.length; i++) {
+        const student = String(data[i][studentIdx] ?? "").trim();
+        const group = String(data[i][groupIdx] ?? "").trim();
+        if (student && group) memberships.push({ student, group });
+      }
+    }
+  }
+
+  const prefsSheet = ss.getSheetByName(groupPrefsSheetName);
+  if (prefsSheet) {
+    const data = prefsSheet.getDataRange().getValues();
+    const [groupIdx, activityIdx, weightIdx, modeIdx] = headerIndexes(
+      data[0] ?? [],
+      GROUP_PREFS_HEADERS
+    );
+    if (groupIdx === -1 || activityIdx === -1 || weightIdx === -1) {
+      warnings.push(
+        `${groupPrefsSheetName}: expected headers "group", "activity", "weight" (and optional "mode"); sheet ignored.`
+      );
+    } else {
+      const badRows: string[] = [];
+      for (let i = 1; i < data.length; i++) {
+        const row = data[i];
+        const group = String(row[groupIdx] ?? "").trim();
+        const activity = String(row[activityIdx] ?? "").trim();
+        if (!group && !activity) continue;
+        const rawWeight = row[weightIdx];
+        const mode = parseGroupMode(modeIdx === -1 ? "" : row[modeIdx]);
+        if (!group || !activity) {
+          badRows.push(`row ${i + 1}: missing group or activity`);
+          continue;
+        }
+        if (typeof rawWeight !== "number" || isNaN(rawWeight)) {
+          badRows.push(`row ${i + 1}: weight "${rawWeight}" is not a number`);
+          continue;
+        }
+        if (!mode) {
+          badRows.push(
+            `row ${i + 1}: mode "${row[modeIdx]}" must be override or default`
+          );
+          continue;
+        }
+        groupPreferences.push({ group, activity, weight: rawWeight, mode });
+      }
+      if (badRows.length) {
+        warnings.push(
+          `${groupPrefsSheetName}: ${badRows.length} row(s) skipped: ${badRows.slice(0, 10).join("; ")}`
+        );
+      }
+    }
+  }
+
+  return { memberships, groupPreferences };
 }

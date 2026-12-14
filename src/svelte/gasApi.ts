@@ -107,5 +107,14 @@ export const GoogleAppsScript = {
           .withFailureHandler((error: any) => reject(error))
           .setupActivitiesSheet();
       });
+    },
+
+     setupGroupsSheets(): Promise<boolean> {
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler((result: boolean) => resolve(result))
+          .withFailureHandler((error: any) => reject(error))
+          .setupGroupsSheets();
+      });
     }
 }

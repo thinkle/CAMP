@@ -15,7 +15,8 @@ declare namespace google.script {
   readData(keepEmpty: boolean): void;
   addMockData(activityPrefs: number, peerPrefs: number, nstudents: number, nactivities: number): void;
   setupPreferencesSheet(activity_preferences: number, peer_preferences: number): void;
-  setupActivitiesSheet(): void
+  setupActivitiesSheet(): void;
+  setupGroupsSheets(): void
   }
   const run : GoogleScriptRun;
 

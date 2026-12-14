@@ -159,3 +159,8 @@ export function setupUniversalPrefsSheet(): GoogleAppsScript.Spreadsheet.Sheet {
 export function getUniversalPrefsSheet(): GoogleAppsScript.Spreadsheet.Sheet {
   return null; // TODO: Replace with mock return value of type GoogleAppsScript.Spreadsheet.Sheet
 }
+
+
+export function setupGroupsSheets(): boolean {
+  return true
+}
