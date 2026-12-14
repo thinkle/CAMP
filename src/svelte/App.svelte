@@ -117,7 +117,7 @@ import { validateData } from "../scheduler/utils/validateData";
     </details>
     <details open={sheetsReady}>
       <summary>Load from Sheets</summary>
-      <Checkbox checked={keepEmpty}>Include students w/ no preferences</Checkbox
+      <Checkbox bind:checked={keepEmpty}>Include students w/ no preferences</Checkbox
       >
       <Button disabled={loadingFromSheets} on:click={readData} primary
         >Load Preferences</Button
