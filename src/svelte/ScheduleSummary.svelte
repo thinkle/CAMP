@@ -1,7 +1,8 @@
 <script lang="ts">
+  import Progress from "./Progress.svelte";
   import SimilarityIndicator from "./SimilarityIndicator.svelte";
   import type { Similarity } from "./../scheduler/hillclimbing/compareSchedules.ts";
-  import { Button, Progress } from "contain-css-svelte";
+  import { Button } from "contain-css-svelte";
 
   import type { ClusterInfo, ScheduleInfo } from "./../types.ts";
   import { GoogleAppsScript } from "./gasApi.js";

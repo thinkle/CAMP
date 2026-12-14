@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Progress from "./Progress.svelte";
   import WorkerManager from "./WorkerManager.svelte";
 
   import DataPreview from "./DataPreview.svelte";
@@ -14,7 +15,6 @@ import { validateData } from "../scheduler/utils/validateData";
     Button,
     Container,
     Accordion,
-    Progress,
     TextLayout,
     Checkbox,
   } from "contain-css-svelte";

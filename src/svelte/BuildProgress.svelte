@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button, Bar, Progress, MiniButton } from "contain-css-svelte";
+  import Progress from "./Progress.svelte";
+  import { Button, Bar, MiniButton } from "contain-css-svelte";
 
   import type { WorkerMessage } from "./../types.ts";
 

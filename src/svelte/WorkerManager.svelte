@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Progress from "./Progress.svelte";
   import AutoBuild from "./AutoBuild.svelte";
   import LatestSchedules from "./LatestSchedules.svelte";
   import Clusterer from "./Clusterer.svelte";
@@ -16,7 +17,6 @@
     Button,
     TabBar,
     TabItem,
-    Progress,
     FormItem,
     Accordion,
   } from "contain-css-svelte";

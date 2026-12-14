@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button, Table, Progress } from "contain-css-svelte";
+  import Progress from "./Progress.svelte";
+  import { Button, Table } from "contain-css-svelte";
   import { onDestroy, tick } from "svelte";
   import { SEARCH_ACTIONS, type SearchAction } from "./lib/searchActions";
   import type { WorkerLike } from "./lib/workerPool";
