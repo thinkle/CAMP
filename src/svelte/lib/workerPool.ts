@@ -1,4 +1,9 @@
-export class WorkerPool {
+// Interface for components that need to post messages to workers
+export interface WorkerLike {
+  postMessage(message: any): number | void;
+}
+
+export class WorkerPool implements WorkerLike {
   private workers: Worker[] = [];
   private workerBusyStatus: Map<Worker, boolean> = new Map(); // false = idle, true = busy
 
@@ -11,7 +16,7 @@ export class WorkerPool {
 
   constructor(
     workerScript: string,
-    maxWorkerCount: number = navigator.hardwareConcurrency || 4
+    maxWorkerCount: number = navigator.hardwareConcurrency || 4,
   ) {
     this.workerScript = workerScript;
     this.maxWorkerCount = maxWorkerCount;
@@ -65,7 +70,7 @@ export class WorkerPool {
       let worker = this.workers[message.id - 1];
       console.log("Tell worker to stop!", worker);
       worker.postMessage(message);
-      return;
+      return message.id;
     }
 
     console.log("workerPool: postMessage...", message);
@@ -74,7 +79,7 @@ export class WorkerPool {
       console.log("workerPool: Found idle worker, assigning task...");
       this.workerBusyStatus.set(idleWorker, true);
       idleWorker.postMessage(message);
-      return;
+      return this.workers.indexOf(idleWorker) + 1;
     }
 
     // 2. No idle worker -- can we create a new one within the limit?
@@ -83,17 +88,29 @@ export class WorkerPool {
       const newWorker = this.createWorker();
       this.workerBusyStatus.set(newWorker, true);
       newWorker.postMessage(message);
-      return;
+      return this.workers.indexOf(newWorker) + 1;
     }
     console.log("workerPool: Unable to get a worker, queueing task...");
     // 3. Otherwise, queue the task until a worker is free
     this.taskQueue.push(message);
+    return undefined; // We don't know which worker will get it yet
   }
 
   public terminate() {
     this.workers.forEach((worker) => worker.terminate());
     this.workers = [];
     this.workerBusyStatus.clear();
+    this.taskQueue = [];
+  }
+
+  public stopAll() {
+    // Send stop message to all busy workers
+    this.workers.forEach((worker, index) => {
+      if (this.workerBusyStatus.get(worker)) {
+        worker.postMessage({ type: "stop", id: index + 1 });
+      }
+    });
+    // Clear any queued tasks
     this.taskQueue = [];
   }
 }

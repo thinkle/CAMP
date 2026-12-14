@@ -4,12 +4,13 @@
   import type { PreferenceData } from "./../types.ts";
   import { algNames } from "../scheduler/hillclimbing/generator";
   import { SEARCH_ACTIONS } from "./lib/searchActions";
+  import type { WorkerLike } from "./lib/workerPool";
 
   let generatorAlgs: string[] | undefined;
 
   export let data: PreferenceData | null = null;
 
-  export let worker: Worker | null = null;
+  export let worker: WorkerLike | null = null;
   export let initializeWorker: () => Promise<void>;
   export let setMessage: (message: string) => void;
   export let rounds: number;

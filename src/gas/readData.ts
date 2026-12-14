@@ -419,15 +419,18 @@ function readScoringSettings(): ScoringOptions {
   };
 
   // Log it if we have an unexpected key
-  let returnValue = {};
   for (let key of map.keys()) {
     if (!(key in DEFAULT_SCORING_OPTIONS)) {
       console.log(`Warning: Unrecognized scoring option key "${key}"`);
-    } else {
-      returnValue[key as keyof ScoringOptions] = toNumber(
-        key as keyof ScoringOptions
-      );
     }
   }
-  return returnValue as ScoringOptions;
+
+  // Build return value with all default keys, overriding with spreadsheet values
+  const returnValue: ScoringOptions = {
+    ...DEFAULT_SCORING_OPTIONS,
+  };
+  for (let key of Object.keys(DEFAULT_SCORING_OPTIONS) as (keyof ScoringOptions)[]) {
+    returnValue[key] = toNumber(key);
+  }
+  return returnValue;
 }
