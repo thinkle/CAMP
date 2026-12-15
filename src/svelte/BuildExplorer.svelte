@@ -27,6 +27,7 @@
   } from "./../types.ts";
   import type { FamilyClusters } from "../scheduler/hillclimbing/clusterSchedules";
   import { GoogleAppsScript } from "./gasApi";
+  import { addToCompare } from "./lib/compare";
   import {
     summarizeSchedule,
     describeDifference,
@@ -191,6 +192,9 @@
     return a && b ? describeDifference(a, b, data!.activities) : "";
   };
   let expanded: string | null = null;
+  let adding = false;
+  let addResult = "";
+  $: expanded, (addResult = "");
   const detailsVsBest = (info: ScheduleInfo) => {
     const a = summaryOf(bestSchedule);
     const b = summaryOf(info);
@@ -217,7 +221,7 @@
       const r = await GoogleAppsScript.writeComparison(
         picked.map((s, i) => ({
           // Tick order, not the page letters (those change as you page).
-          label: `#${i + 1} (${s.score})`,
+          label: `#${i + 1}`,
           alg: s.alg,
           schedule: s.schedule,
         })),
@@ -367,7 +371,16 @@
             <div class="detail-actions">
               <Button on:click={() => onImprove(schedule)}>Improve</Button>
               <Button on:click={() => onWrite(schedule)}>Write to Sheet</Button>
+              <Button
+                disabled={adding}
+                on:click={async () => {
+                  adding = true;
+                  addResult = await addToCompare(schedule);
+                  adding = false;
+                }}>Add to compare</Button
+              >
             </div>
+            {#if addResult}<div class="muted">{addResult}</div>{/if}
             {#if schedule === bestSchedule || !bestSchedule}
               <div class="muted">Best so far.</div>
             {:else}
@@ -472,6 +485,7 @@
   }
   .detail-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5em;
     margin-bottom: 0.25em;
   }

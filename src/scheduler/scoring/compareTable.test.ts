@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   buildCompareTables,
+  readOverviewMadeBy,
+  readRosterSchedules,
+  sameSchedule,
   scoreColor,
   describeDifference,
   shortActivity,
@@ -78,7 +81,13 @@ describe("buildCompareTables", () => {
   const find = (name: string) => rows.find((r) => r[0] === name)!;
 
   it("rosters: one header row, then students who move first", () => {
-    expect(R.values[0].slice(0, 5)).toEqual(["Student", "Moves?", "#1 Activity", "#1 Score", "#1 Why"]);
+    expect(R.values[0].slice(0, 5)).toEqual([
+      "Student",
+      "Moves?",
+      `#1 (${t.overview.values[1][2]}) Activity`,
+      `#1 (${t.overview.values[1][2]}) Score`,
+      `#1 (${t.overview.values[1][2]}) Why`,
+    ]);
     expect(rows.map((r) => r[0])).toEqual(["Moe, Cy", "Roe, Bo", "Doe, Ann"]);
     expect(t.differingCount).toBe(2);
     expect(find("Roe, Bo")[1]).toBe("yes");
@@ -121,13 +130,27 @@ describe("buildCompareTables", () => {
   it("overview: one column per schedule with sizes and changes marked", () => {
     const O = t.overview;
     const label = (s: string) => O.values.findIndex((r) => r[0] === s);
-    expect(O.values[0]).toEqual(["Measure", "Limits", "#1", "#2"]);
+    expect(O.values[0].slice(0, 2)).toEqual(["Measure", "Limits"]);
+    expect(String(O.values[0][2])).toMatch(/^#1 \(\d+\)$/);
     expect(O.values[label("Got 1st choice")].slice(2)).toEqual([2, 2]);
     expect(O.values[label("Students placed differently than #1")].slice(2)).toEqual([0, 2]);
     const pot = label("Pottery");
     expect(O.values[pot].slice(1)).toEqual(["up to 3", 0, 1]);
     expect(O.backgrounds[pot][2]).toBe("#d9d9d9"); // closed
     expect(O.backgrounds[pot][3]).toBe("#fff2cc"); // changed vs #1
+  });
+
+  it("reads the written schedules back from the sheets", () => {
+    const madeBy = readOverviewMadeBy(t.overview.values);
+    expect(madeBy.get("#1")).toBe("solver");
+    // Sorting the sheet by any column must not matter.
+    const sorted = [R.values[0], ...R.values.slice(1).reverse()];
+    const back = readRosterSchedules(sorted, madeBy);
+    expect(back.map((b) => b.label)).toEqual(["#1", "#2"]);
+    expect(back[0].alg).toBe("solver");
+    expect(sameSchedule(back[0].schedule, A.schedule)).toBe(true);
+    expect(sameSchedule(back[1].schedule, B.schedule)).toBe(true);
+    expect(sameSchedule(back[0].schedule, B.schedule)).toBe(false);
   });
 
   it("shortens Last, First names", () => {

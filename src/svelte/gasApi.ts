@@ -55,6 +55,15 @@ export const GoogleAppsScript = {
       });
     },
 
+     addToComparison(entry: { alg?: string; schedule: import("/Users/thinkle/BackedUpProjects/gas/CAMP/src/types").Schedule; }): Promise<{ sheetName: string; count: number; added: boolean; differing: number; }> {
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler((result: { sheetName: string; count: number; added: boolean; differing: number; }) => resolve(result))
+          .withFailureHandler((error: any) => reject(error))
+          .addToComparison(entry);
+      });
+    },
+
      readBuildData(preferenceData: import("/Users/thinkle/BackedUpProjects/gas/CAMP/src/types").PreferenceData): Promise<import("../gas/buildData").SavedScheduleRow[]> {
       return new Promise((resolve, reject) => {
         google.script.run

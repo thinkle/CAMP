@@ -8,7 +8,7 @@ export { getUniversalPrefsSheet } from "./setupSheets";
 
 export { writeSchedule } from "./setSchedule";
 
-export { writeComparison } from "./compareSheet";
+export { writeComparison, addToComparison } from "./compareSheet";
 
 export { readBuildData, writeBuildData, clearBuildData } from "./buildData";
 

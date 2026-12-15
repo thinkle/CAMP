@@ -3,6 +3,9 @@ import { readData } from "./readData";
 import { preparePreferencesForScheduling } from "../scheduler/utils/normalizePreferences";
 import {
   buildCompareTables,
+  readOverviewMadeBy,
+  readRosterSchedules,
+  sameSchedule,
   type SheetTable,
 } from "../scheduler/scoring/compareTable";
 
@@ -62,6 +65,38 @@ export function writeComparison(
     students: tables.students,
     differing: tables.differingCount,
   };
+}
+
+/**
+ * Add one schedule to the comparison already on the sheets (as the next
+ * column), rescoring every schedule against the current preferences. Starts a
+ * new comparison if there isn't one.
+ */
+export function addToComparison(entry: { alg?: string; schedule: Schedule }): {
+  sheetName: string;
+  count: number;
+  added: boolean;
+  differing: number;
+} {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const rosters = ss.getSheetByName(COMPARE_ROSTERS_SHEET);
+  const overview = ss.getSheetByName(COMPARE_OVERVIEW_SHEET);
+  const madeBy = overview
+    ? readOverviewMadeBy(overview.getDataRange().getValues())
+    : new Map<string, string>();
+  const existing = rosters
+    ? readRosterSchedules(rosters.getDataRange().getValues(), madeBy)
+    : [];
+  if (existing.some((e) => sameSchedule(e.schedule, entry.schedule))) {
+    if (rosters) ss.setActiveSheet(rosters);
+    return { sheetName: COMPARE_ROSTERS_SHEET, count: existing.length, added: false, differing: 0 };
+  }
+  const all = [
+    ...existing,
+    { label: `#${existing.length + 1}`, alg: entry.alg, schedule: entry.schedule },
+  ];
+  const r = writeComparison(all);
+  return { sheetName: r.sheetName, count: all.length, added: true, differing: r.differing };
 }
 
 /** Clear (or create) a sheet and write a table with its formatting. */

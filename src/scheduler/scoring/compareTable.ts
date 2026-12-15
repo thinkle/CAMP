@@ -189,7 +189,9 @@ export const buildCompareTables = (
     const explained = explainSchedule(input.schedule, prefs, scoring, ranks);
     const sizes = new Map<string, number>();
     for (const { activity } of input.schedule) sizes.set(activity, (sizes.get(activity) || 0) + 1);
-    return { input, totalScore, perStudentScores, explained, sizes };
+    // Shown in headers; the score is recomputed each time, so it never goes stale.
+    const display = `${input.label} (${Math.round(totalScore)})`;
+    return { input, display, totalScore, perStudentScores, explained, sizes };
   });
   const students = prefs.map((p) => p.identifier);
   const differs = (s: string) => {
@@ -238,7 +240,7 @@ export const buildCompareTables = (
   const OV_FIRST = 2;
   const ovCols = OV_FIRST + blocks.length;
   const ovValues: (string | number)[][] = [
-    ["Measure", "Limits", ...blocks.map((b) => b.input.label)],
+    ["Measure", "Limits", ...blocks.map((b) => b.display)],
   ];
   const ovBg = blankGrid<string | null>(metrics.length + 1, ovCols, null);
   const ovBold: [number, number][] = [];
@@ -263,7 +265,7 @@ export const buildCompareTables = (
   const header: (string | number)[] = ["Student", "Moves?"];
   const notes: string[] = ["", "Blank if every schedule puts the student in the same place."];
   blocks.forEach((b, i) => {
-    header.push(`${b.input.label} Activity`, `${b.input.label} Score`, `${b.input.label} Why`);
+    header.push(`${b.display} Activity`, `${b.display} Score`, `${b.display} Why`);
     const lines = [
       `${b.input.label}: ${b.input.alg || ""}`.trim(),
       `Total ${b.totalScore}`,
@@ -462,5 +464,60 @@ export const describeDifference = (
 export const shortActivity = (name: string) => {
   const cut = name.split(/[:(]/)[0].trim();
   return cut.length > 22 ? cut.slice(0, 21) + "…" : cut || name;
+};
+
+// ---- Reading a written comparison back ----
+
+const ROSTER_ACTIVITY_HEADER = /^(.*?)(?: \([^)]*\))? Activity$/;
+
+/**
+ * Recover the schedules on a Rosters sheet (as written by buildCompareTables)
+ * from its values: each "<label> (<score>) Activity" column is one schedule.
+ * `madeBy` maps label -> algorithm, from the Overview sheet if available.
+ */
+export const readRosterSchedules = (
+  values: unknown[][],
+  madeBy: Map<string, string> = new Map(),
+): CompareInput[] => {
+  if (!values.length) return [];
+  const header = values[0].map((v) => String(v ?? ""));
+  if (header[0] !== "Student") return [];
+  const out: CompareInput[] = [];
+  header.forEach((h, c) => {
+    const m = h.match(ROSTER_ACTIVITY_HEADER);
+    if (!m || c === 0) return;
+    const label = m[1];
+    const schedule: Schedule = [];
+    for (const row of values.slice(1)) {
+      const student = String(row[0] ?? "").trim();
+      const activity = String(row[c] ?? "").trim();
+      if (!student || !activity || activity === "(not placed)") continue;
+      schedule.push({ student, activity });
+    }
+    out.push({ label, alg: madeBy.get(label), schedule });
+  });
+  return out;
+};
+
+/** label -> "Made by" from Overview sheet values. */
+export const readOverviewMadeBy = (values: unknown[][]): Map<string, string> => {
+  const map = new Map<string, string>();
+  if (!values.length) return map;
+  const header = values[0].map((v) => String(v ?? ""));
+  const row = values.find((r) => r[0] === "Made by");
+  if (!row) return map;
+  header.forEach((h, c) => {
+    if (c < 2 || !h) return;
+    const label = h.replace(/ \([^)]*\)$/, "");
+    map.set(label, String(row[c] ?? ""));
+  });
+  return map;
+};
+
+/** True if two schedules put every student in the same place. */
+export const sameSchedule = (a: Schedule, b: Schedule) => {
+  if (a.length !== b.length) return false;
+  const where = new Map(a.map((x) => [x.student, x.activity]));
+  return b.every((x) => where.get(x.student) === x.activity);
 };
 

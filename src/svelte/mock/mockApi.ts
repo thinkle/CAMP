@@ -175,3 +175,16 @@ export function writeComparison(schedules: { label: string; alg?: string; schedu
   console.log("mock writeComparison", schedules.map((s) => s.label), { differing: differing.size });
   return { sheetName: "Compare Schedules (mock)", students: first.size, differing: differing.size };
 }
+
+const mockComparison: import("/Users/thinkle/BackedUpProjects/gas/CAMP/src/types").Schedule[] = [];
+
+export function addToComparison(entry: { alg?: string; schedule: import("/Users/thinkle/BackedUpProjects/gas/CAMP/src/types").Schedule; }): { sheetName: string; count: number; added: boolean; differing: number; } {
+  // No spreadsheet locally: keep the comparison in memory.
+  const exists = mockComparison.some(
+    (s) => s.length === entry.schedule.length &&
+      entry.schedule.every((a) => s.some((b) => b.student === a.student && b.activity === a.activity)),
+  );
+  if (!exists) mockComparison.push(entry.schedule);
+  console.log("mock addToComparison", { count: mockComparison.length, added: !exists });
+  return { sheetName: "Compare (mock)", count: mockComparison.length, added: !exists, differing: 0 };
+}

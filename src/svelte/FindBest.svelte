@@ -2,6 +2,7 @@
   import { Button } from "contain-css-svelte";
   import { onDestroy } from "svelte";
   import Progress from "./Progress.svelte";
+  import { addToCompare } from "./lib/compare";
   import type { PreferenceData, ScheduleInfo, WorkerMessage } from "../types";
 
   /*
@@ -36,6 +37,7 @@
   let outcome = "";
   let error = "";
   let writing = false;
+  let adding = false;
   let writeResult = "";
 
   $: activities = schedulerData?.activities ?? [];
@@ -233,8 +235,16 @@
   {#if found && !running}
     <div class="controls">
       <Button disabled={writing} on:click={write}>
-        {writing ? "Writing…" : `Write this schedule (${found.score})`}
+        {writing ? "Writing…" : `Write (${found.score})`}
       </Button>
+      <Button
+        disabled={adding}
+        on:click={async () => {
+          adding = true;
+          writeResult = await addToCompare(found);
+          adding = false;
+        }}>{adding ? "Adding…" : "Add to compare"}</Button
+      >
       {#if writeResult}<span>{writeResult}</span>{/if}
     </div>
   {/if}
