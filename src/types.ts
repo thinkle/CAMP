@@ -3,6 +3,9 @@ import { FamilyClusters } from "./scheduler/hillclimbing/clusterSchedules";
 export type ActivityPreference = {
   activity: string;
   weight: number;
+  /** Position on the student's own form (1 = first choice). Absent for
+   * weights added by Universal / Group preferences. Display only. */
+  rank?: number;
 };
 export type PeerPreference = {
   peer: string;

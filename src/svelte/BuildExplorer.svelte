@@ -26,6 +26,7 @@
     Schedule,
   } from "./../types.ts";
   import type { FamilyClusters } from "../scheduler/hillclimbing/clusterSchedules";
+  import { GoogleAppsScript } from "./gasApi";
 
   export let data: PreferenceData | null = null;
   export let bestSchedule: ScheduleInfo;
@@ -159,6 +160,35 @@
     }
   }
 
+  // Write the selected schedules side by side to the "Compare Schedules"
+  // sheet, in the order they were ticked (the first is the baseline the
+  // others are highlighted against).
+  let comparing = false;
+  let compareResult = "";
+  const compareInSheet = async () => {
+    const picked = checked
+      .map((id) => schedules.find((s) => s.id === id))
+      .filter(Boolean) as ScheduleInfo[];
+    if (!picked.length || comparing) return;
+    comparing = true;
+    compareResult = "Writing comparison…";
+    try {
+      const r = await GoogleAppsScript.writeComparison(
+        picked.map((s, i) => ({
+          // Tick order, not the page letters (those change as you page).
+          label: `#${i + 1} (${s.score})`,
+          alg: s.alg,
+          schedule: s.schedule,
+        })),
+      );
+      compareResult = `Wrote ${picked.length} schedules to "${r.sheetName}": ${r.differing} of ${r.students} students differ (listed first).`;
+    } catch (e) {
+      compareResult = `Could not write the comparison: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      comparing = false;
+    }
+  };
+
   let mode: "clusters" | "schedules" = "schedules";
   let lastCheckedSchedule: ScheduleInfo | undefined;
   $: lastCheckedSchedule =
@@ -197,7 +227,13 @@
         onEvolve(schedules.filter(({ id }) => checked.includes(id)))}
       >Evolve Group</Button
     >
+    <Button disabled={comparing} on:click={compareInSheet}
+      >Compare in sheet</Button
+    >
   </Bar>
+  {#if compareResult}
+    <div class="compare-result">{compareResult}</div>
+  {/if}
   {#if lastChecked}
     <Bar>
       <span>
@@ -345,6 +381,10 @@
 {/if}
 
 <style>
+  .compare-result {
+    font-size: 12px;
+    margin: 0.25em 0 0.5em;
+  }
   .progress {
     margin-bottom: 1rem;
   }

@@ -164,3 +164,14 @@ export function getUniversalPrefsSheet(): GoogleAppsScript.Spreadsheet.Sheet {
 export function setupGroupsSheets(): boolean {
   return true
 }
+
+export function writeComparison(schedules: { label: string; alg?: string; schedule: import("/Users/thinkle/BackedUpProjects/gas/CAMP/src/types").Schedule; }[]): { sheetName: string; students: number; differing: number; } {
+  // No spreadsheet locally: log what would be compared.
+  const first = new Map(schedules[0]?.schedule.map((a) => [a.student, a.activity]) ?? []);
+  const differing = new Set<string>();
+  for (const s of schedules.slice(1)) {
+    for (const a of s.schedule) if (first.get(a.student) !== a.activity) differing.add(a.student);
+  }
+  console.log("mock writeComparison", schedules.map((s) => s.label), { differing: differing.size });
+  return { sheetName: "Compare Schedules (mock)", students: first.size, differing: differing.size };
+}

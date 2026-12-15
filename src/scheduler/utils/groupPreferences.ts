@@ -139,7 +139,7 @@ export const applyGroupPreferences = ({
             `${student.identifier} asked for "${own.activity}" (${own.weight}); ${override.group} sets it to ${override.weight}`
           );
         }
-        activity.push({ activity: own.activity, weight: override.weight });
+        activity.push({ ...own, weight: override.weight });
       } else {
         activity.push({ ...own });
       }

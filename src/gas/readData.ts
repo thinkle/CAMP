@@ -263,7 +263,11 @@ export function readData(keepEmpty = false): PreferenceData {
             `row ${row + 1}, col ${colIndex + 1} (${headerLabel || "?"}): "${preferenceValue}"`
           );
         } else {
-          activityPrefs.push({ activity: preferenceValue, weight });
+          activityPrefs.push({
+            activity: preferenceValue,
+            weight,
+            rank: activityPrefs.length + 1,
+          });
         }
       }
 
