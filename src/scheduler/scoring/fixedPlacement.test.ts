@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import highsLoader, { type Highs } from "highs";
 import type { Activity, ScoringOptions, StudentPreferences } from "../../types";
 import { DEFAULT_SCORING_OPTIONS } from "../../types";
-import { FIXED_PLACEMENT_PENALTY, scoreSchedule } from "./scoreSchedule";
+import { FIXED_PLACEMENT_PENALTY, realScore, scoreSchedule } from "./scoreSchedule";
 import { pinFixedStudents, createScheduleInfo } from "../hillclimbing/scheduleInfo";
 import { improveWithChains } from "../hillclimbing/chainImprover";
 import { solveBest } from "../ilp/solveBest";
@@ -51,8 +51,11 @@ describe("hand-placed students (override column)", () => {
     expect(scoreSchedule(pinned, prefs, scoring, acts)).toBe(95);
   });
 
-  it("cost a huge penalty anywhere else", () => {
+  it("cost a huge penalty anywhere else, but only while searching", () => {
     expect(scoreSchedule(free, prefs, scoring, acts)).toBe(130 - FIXED_PLACEMENT_PENALTY);
+    // What people see: a schedule made before the override keeps its real score.
+    expect(realScore(free, prefs, scoring, acts).totalScore).toBe(130);
+    expect(realScore(pinned, prefs, scoring, acts).totalScore).toBe(95);
   });
 
   it("survive normalization", () => {

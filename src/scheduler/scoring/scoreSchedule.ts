@@ -65,7 +65,8 @@ export type ScheduleScoreBreakdown = {
 };
 
 /** Taken once per hand-placed student who isn't where they were placed. Big
- * enough that no search ever trades it for anything else. */
+ * enough that no search ever trades it for anything else. It is only there to
+ * steer searches: never show a score that includes it; use realScore. */
 export const FIXED_PLACEMENT_PENALTY = 100000;
 
 export const scoreScheduleWithBreakdown = (
@@ -209,3 +210,22 @@ export const scoreScheduleWithBreakdown = (
     closedActivityCount,
   };
 };
+
+/**
+ * The score as students would feel it, for showing people. Same as
+ * scoreScheduleWithBreakdown but without FIXED_PLACEMENT_PENALTY, so a
+ * schedule made before an override was added (with that student somewhere
+ * else) still gets a fair score. Searches keep using the penalty.
+ */
+export const realScore = (
+  schedule: Schedule,
+  studentPreferences: StudentPreferences[],
+  scoringOptions: ScoringOptions = DEFAULT_SCORING_OPTIONS,
+  activities?: Activity[],
+) =>
+  scoreScheduleWithBreakdown(
+    schedule,
+    studentPreferences.map((p) => (p.fixed ? { ...p, fixed: undefined } : p)),
+    scoringOptions,
+    activities,
+  );

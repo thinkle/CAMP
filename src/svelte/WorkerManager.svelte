@@ -32,7 +32,7 @@
   import { onMount } from "svelte";
   import type { WorkerLike } from "./lib/workerPool";
   import { WorkerPool } from "./lib/workerPool";
-  import { idToSchedule, scoreSchedule } from "../scheduler";
+  import { idToSchedule, realScore } from "../scheduler";
   import type { FamilyClusters } from "../scheduler/hillclimbing/clusterSchedules";
   import { preparePreferencesForScheduling } from "../scheduler/utils/normalizePreferences";
   import { createScheduleInfo } from "../scheduler/hillclimbing/scheduleInfo";
@@ -446,12 +446,12 @@
           schedulerData.studentPreferences,
           schedulerData.activities,
         );
-        const score = scoreSchedule(
+        const score = realScore(
           schedule,
           schedulerData.studentPreferences,
           schedulerData.scoringOptions,
           schedulerData.activities,
-        );
+        ).totalScore;
         added.push({ ...(row as ScheduleInfo), schedule, score });
         known.add(row.id);
       } catch (e) {

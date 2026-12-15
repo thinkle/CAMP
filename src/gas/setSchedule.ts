@@ -8,7 +8,7 @@ import {
 import type { Schedule } from "../types";
 import { readData } from "./readData";
 import { preparePreferencesForScheduling } from "../scheduler/utils/normalizePreferences";
-import { scoreScheduleWithBreakdown } from "../scheduler/scoring/scoreSchedule";
+import { realScore } from "../scheduler/scoring/scoreSchedule";
 
 export function writeSchedule(schedule: Schedule) {
   let sheet = getPreferencesSheet();
@@ -50,7 +50,7 @@ export function writeSchedule(schedule: Schedule) {
     filteredPreferences,
     activities
   ).studentPreferences;
-  const { perStudentScores } = scoreScheduleWithBreakdown(
+  const { perStudentScores } = realScore(
     schedule,
     normalizedPrefs,
     scoringOptions

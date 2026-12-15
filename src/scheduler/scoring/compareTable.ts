@@ -4,7 +4,7 @@ import type {
   ScoringOptions,
   StudentPreferences,
 } from "../../types";
-import { scoreScheduleWithBreakdown } from "./scoreSchedule";
+import { realScore } from "./scoreSchedule";
 
 /*
  * Side-by-side comparison of several schedules, for writing to a sheet.
@@ -181,25 +181,6 @@ export const scoreColor = (score: number, top: number, lowThreshold: number) => 
   const c = MID.map((m, i) => Math.round(m + (HIGH[i] - m) * t));
   return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 };
-
-/**
- * Score as the students would feel it. The searches add a huge penalty when a
- * hand-placed student (override column) is somewhere else, to keep them put;
- * in a comparison that penalty would swamp every total, so leave it out and
- * flag the student instead (missedHandPlacement).
- */
-export const realScore = (
-  schedule: Schedule,
-  prefs: StudentPreferences[],
-  scoring: ScoringOptions,
-  activities: Activity[],
-) =>
-  scoreScheduleWithBreakdown(
-    schedule,
-    prefs.map((p) => (p.fixed ? { ...p, fixed: undefined } : p)),
-    scoring,
-    activities,
-  );
 
 const blankGrid = <T>(rows: number, cols: number, v: T): T[][] =>
   Array.from({ length: rows }, () => new Array(cols).fill(v));
