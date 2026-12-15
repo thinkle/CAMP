@@ -33,6 +33,12 @@ export function doSomething() {
   return 10;
 }
 
+// The "Find best" solver's WebAssembly, gzipped and base64-encoded at build
+// time (vite.config.worker.ts), so the add-on needs nothing from the web.
+export function getSolverWasm() {
+  return HtmlService.createHtmlOutputFromFile("highs.wasm.html").getContent();
+}
+
 export function getWorkerScript() {
   const scriptContent =
     HtmlService.createHtmlOutputFromFile("worker.js.html").getContent();

@@ -309,47 +309,28 @@ async function evolveGenerations(
 }
 
 // ---- Find best (integer-programming solver) ----
-// The solver (HiGHS, compiled to WebAssembly) is ~4MB, so we only download it
-// the first time someone clicks "Find best", not every time a worker starts.
+// The solver (HiGHS, compiled to WebAssembly) ships with the add-on; the page
+// fetches it only when someone clicks "Find best" and passes the bytes in.
 // The solve itself blocks this worker, so the page stops it by terminating
 // the worker; every better schedule is posted as soon as it is found, so
 // nothing is lost.
-const HIGHS_VERSION = "1.16.0";
-let highsPromise: Promise<any> | null = null;
-const loadHighs = () => {
-  if (!highsPromise) {
-    // Must match the installed "highs" package version (package.json).
-    const url = `https://cdn.jsdelivr.net/npm/highs@${HIGHS_VERSION}/build/highs.wasm`;
-    highsPromise = fetch(url)
-      .then((r) => {
-        if (!r.ok) throw new Error(`Could not download the solver (${r.status} from ${url})`);
-        return r.arrayBuffer();
-      })
-      // highs 1.16's loader ignores its documented `wasmBinary` option, but
-      // honours Emscripten's instantiateWasm hook, so hand it the module here.
-      .then(
-        (bytes) =>
-          new Promise((resolve, reject) => {
-            highsLoader({
-              instantiateWasm: (
-                imports: WebAssembly.Imports,
-                done: (i: WebAssembly.Instance) => void,
-              ) => {
-                WebAssembly.instantiate(bytes, imports).then((r) => done(r.instance), reject);
-                return {};
-              },
-            } as any).then(resolve, reject);
-          }),
-      )
-      .catch((e) => {
-        highsPromise = null; // let the next click try again
-        throw e;
-      });
-  }
-  return highsPromise;
-};
+const loadHighs = (wasm: ArrayBuffer): Promise<any> =>
+  // highs 1.16's loader ignores its documented `wasmBinary` option, but
+  // honours Emscripten's instantiateWasm hook, so hand it the module here.
+  new Promise((resolve, reject) => {
+    highsLoader({
+      instantiateWasm: (
+        imports: WebAssembly.Imports,
+        done: (i: WebAssembly.Instance) => void,
+      ) => {
+        WebAssembly.instantiate(wasm, imports).then((r) => done(r.instance), reject);
+        return {};
+      },
+    } as any).then(resolve, reject);
+  });
 
 async function findBest(
+  wasm: ArrayBuffer,
   prefs: StudentPreferences[],
   activities: Activity[],
   scoringOptions: ScoringOptions,
@@ -361,7 +342,7 @@ async function findBest(
   },
 ) {
   postMessage({ type: "started", message: "Loading the solver..." });
-  const highs = await loadHighs();
+  const highs = await loadHighs(wasm);
   postMessage({ type: "started", message: "Building the model..." });
   let last = -Infinity;
   const result = solveBest(highs, prefs, activities, scoringOptions, {
@@ -465,7 +446,7 @@ self.onmessage = (e) => {
         break;
 
       case "optimize":
-        findBest(payload.prefs, payload.activities, scoringOptions, payload.options || {}).catch(
+        findBest(payload.wasm, payload.prefs, payload.activities, scoringOptions, payload.options || {}).catch(
           (err) =>
             postMessage({
               type: "error",

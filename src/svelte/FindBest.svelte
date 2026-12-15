@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getSolverWasm } from "./lib/solverWasm";
   import { Button } from "contain-css-svelte";
   import { onDestroy } from "svelte";
   import Progress from "./Progress.svelte";
@@ -59,10 +60,13 @@
     best = bound = undefined;
     seconds = 0;
     running = true;
-    phase = "Starting...";
+    phase = "Loading the solver...";
+    let wasm: ArrayBuffer;
     try {
+      wasm = await getSolverWasm();
       const url = await getWorkerUrl();
       if (!url) throw new Error("Could not start a worker.");
+      if (!running) return; // stopped while loading
       solverWorker = new Worker(url);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -79,6 +83,7 @@
     solverWorker.postMessage({
       type: "optimize",
       payload: {
+        wasm,
         prefs: schedulerData.studentPreferences,
         activities: schedulerData.activities,
         scoringOptions: schedulerData.scoringOptions,

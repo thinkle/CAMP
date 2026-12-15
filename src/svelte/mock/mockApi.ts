@@ -188,3 +188,8 @@ export function addToComparison(entry: { alg?: string; schedule: import("/Users/
   console.log("mock addToComparison", { count: mockComparison.length, added: !exists });
   return { sheetName: "Compare (mock)", count: mockComparison.length, added: !exists, differing: 0 };
 }
+
+export async function getSolverWasm(): Promise<string> {
+  // Loaded only when "Find best" runs, like the real add-on.
+  return (await import("../../../dist/highs.wasm.html?raw")).default;
+}

@@ -6,6 +6,7 @@ declare namespace google.script {
       withUserObject(object: Object): this;
       areDataSheetsSetup(): void;
   doSomething(): void;
+  getSolverWasm(): void;
   getWorkerScript(): void;
   getUniversalPrefsSheet(): void;
   writeSchedule(schedule: import("/Users/thinkle/BackedUpProjects/gas/CAMP/src/types").Schedule): void;

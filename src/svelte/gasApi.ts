@@ -19,6 +19,15 @@ export const GoogleAppsScript = {
       });
     },
 
+     getSolverWasm(): Promise<string> {
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler((result: string) => resolve(result))
+          .withFailureHandler((error: any) => reject(error))
+          .getSolverWasm();
+      });
+    },
+
      getWorkerScript(): Promise<string> {
       return new Promise((resolve, reject) => {
         google.script.run

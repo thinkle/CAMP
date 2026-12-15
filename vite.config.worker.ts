@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import * as fs from "fs";
 import * as path from "path";
+import * as zlib from "zlib";
 
 export default defineConfig({
   build: {
@@ -18,9 +19,10 @@ export default defineConfig({
     {
       // The solver package points at its 4MB highs.wasm with
       // new URL("highs.wasm", import.meta.url), which library mode would
-      // inline into the worker as base64. The worker downloads the wasm
-      // itself only when "Find best" runs (see loadHighs in worker/main.ts),
-      // so keep it out of the bundle.
+      // inline into the worker as base64, making every worker start slow
+      // even when nobody uses the solver. So keep it out of the worker; it
+      // ships with the add-on instead, as highs.wasm.html (gzipped, base64),
+      // which the page fetches with getSolverWasm() when "Find best" runs.
       name: "keep-highs-wasm-out",
       transform(code, id) {
         if (!id.includes("/node_modules/highs/")) return null;
@@ -33,6 +35,11 @@ export default defineConfig({
           this.error("highs.wasm reference not rewritten; check the highs package build");
         }
         return { code: out, map: null };
+      },
+      writeBundle() {
+        const wasm = fs.readFileSync(path.resolve(__dirname, "node_modules/highs/build/highs.wasm"));
+        const packed = zlib.gzipSync(wasm, { level: 9 }).toString("base64");
+        fs.writeFileSync(path.resolve(__dirname, "dist/highs.wasm.html"), packed);
       },
     },
     {
