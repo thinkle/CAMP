@@ -17,6 +17,7 @@
     MiniButton,
     Table,
     Checkbox,
+    Tooltip,
   } from "contain-css-svelte";
 
   import type {
@@ -32,6 +33,8 @@
     summarizeSchedule,
     describeDifference,
     differenceDetails,
+    shortName,
+    shortActivity,
     type ScheduleSummary,
   } from "../scheduler/scoring/compareTable";
 
@@ -166,6 +169,18 @@
       lastChecked = id;
     }
   }
+
+  // ---- Hand placements (override column) a schedule doesn't follow ----
+  // Only schedules made before those placements can miss them; new search
+  // results always follow them.
+  $: handPlaced = (data?.studentPreferences ?? []).filter((p) => p.fixed);
+  $: missedOf = (info: ScheduleInfo): string[] => {
+    if (!handPlaced.length) return [];
+    const at = new Map(info.schedule.map((a) => [a.student, a.activity]));
+    return handPlaced
+      .filter((p) => at.has(p.identifier) && at.get(p.identifier) !== p.fixed)
+      .map((p) => `${shortName(p.identifier)} → ${shortActivity(p.fixed!)}`);
+  };
 
   // ---- "What's different" summaries ----
   let summaryCache = new Map<string, ScheduleSummary>();
@@ -341,6 +356,15 @@
           </Checkbox>
           </div>
           <div class="alg">{schedule.alg}</div>
+          {#if missedOf(schedule).length}
+            <Tooltip>
+              <div class="missed">✋ Ignores {missedOf(schedule).length} hand placement{missedOf(schedule).length === 1 ? "" : "s"}</div>
+              <div slot="tooltip" class="missed-tip">
+                Made before these were placed by hand. Improve puts them in place.
+                {#each missedOf(schedule) as m}<div>{m}</div>{/each}
+              </div>
+            </Tooltip>
+          {/if}
         </th>
         <td>
           {#if schedule == bestSchedule}
@@ -471,6 +495,16 @@
   }
   .alg {
     font-size: 11px;
+  }
+  .missed {
+    font-size: 11px;
+    color: #a61c00;
+    font-weight: normal;
+  }
+  .missed-tip {
+    max-width: 16em;
+    white-space: normal;
+    font-weight: normal;
   }
   .expander {
     border: none;
