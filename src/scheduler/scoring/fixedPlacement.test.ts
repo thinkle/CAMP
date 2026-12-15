@@ -78,7 +78,7 @@ describe("hand-placed students (override column)", () => {
     expect(res.objective).toBeCloseTo(95, 6);
   });
 
-  it("show up in the comparison's Why", () => {
+  it("show up in the comparison's Why, without the search penalty", () => {
     const t = buildCompareTables(
       [{ label: "#1", schedule: pinned }, { label: "#2", schedule: free }],
       prefs,
@@ -88,6 +88,11 @@ describe("hand-placed students (override column)", () => {
     );
     const cy = t.rosters.values.find((r) => r[0] === "Cy")!;
     expect(cy[4]).toMatch(/^placed by hand · 2nd choice \+40/);
-    expect(cy[7]).toContain(`placed by hand in Hut −${FIXED_PLACEMENT_PENALTY}`);
+    expect(cy[7]).toMatch(/^NOT placed by hand in Hut · 1st choice \+80/);
+    expect(cy[6]).toBe(80); // real score, no penalty
+    const missed = t.overview.values.find((r) => r[0] === "Not where placed by hand")!;
+    expect(missed.slice(2)).toEqual([0, 1]);
+    // Totals are comparable: #2 is just the student-felt score.
+    expect(t.overview.values[1][3]).toBeGreaterThan(-1000);
   });
 });

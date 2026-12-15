@@ -4,7 +4,7 @@ import type {
   ScoringOptions,
   StudentPreferences,
 } from "../../types";
-import { FIXED_PLACEMENT_PENALTY, scoreScheduleWithBreakdown } from "./scoreSchedule";
+import { scoreScheduleWithBreakdown } from "./scoreSchedule";
 
 /*
  * Side-by-side comparison of several schedules, for writing to a sheet.
@@ -62,6 +62,7 @@ export type StudentExplanation = {
   rank?: number; // form rank of the assigned activity, if they listed it
   friends: number; // requested peers in the same activity
   filledForm: boolean; // listed any activity choices of their own
+  missedHandPlacement: boolean; // placed by hand somewhere else (override column)
   why: string;
 };
 
@@ -149,11 +150,19 @@ export const explainSchedule = (
       parts.push(`below ${scoring.lowScoreThreshold} ${fmt(-scoring.lowScorePenalty)}`);
     }
     if (p.fixed && p.fixed === activity) parts.unshift("placed by hand");
-    if (p.fixed && p.fixed !== activity) {
-      parts.push(`placed by hand in ${shortActivity(p.fixed)} ${fmt(-FIXED_PLACEMENT_PENALTY)}`);
-    }
+    // Scores in a comparison leave out the search penalty for this (see
+    // realScore), so a schedule made before the override stays comparable.
+    const missedHandPlacement = !!p.fixed && p.fixed !== activity;
+    if (missedHandPlacement) parts.unshift(`NOT placed by hand in ${shortActivity(p.fixed!)}`);
     const filledForm = (ranks.get(student)?.size ?? 0) > 0;
-    out.set(student, { activity, rank, friends, filledForm, why: parts.join(" · ") });
+    out.set(student, {
+      activity,
+      rank,
+      friends,
+      filledForm,
+      missedHandPlacement,
+      why: parts.join(" · "),
+    });
   }
   return out;
 };
@@ -163,6 +172,7 @@ const MID = [252, 232, 178]; // pale yellow (score near 0)
 const HIGH = [183, 225, 205]; // green (score near the top)
 const CHANGED = "#fff2cc";
 const CLOSED = "#d9d9d9";
+const MISSED = "#e06666"; // not where the override column placed them
 
 /** Heat-map color for a student's score: red if low, yellow→green above. */
 export const scoreColor = (score: number, top: number, lowThreshold: number) => {
@@ -171,6 +181,25 @@ export const scoreColor = (score: number, top: number, lowThreshold: number) => 
   const c = MID.map((m, i) => Math.round(m + (HIGH[i] - m) * t));
   return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 };
+
+/**
+ * Score as the students would feel it. The searches add a huge penalty when a
+ * hand-placed student (override column) is somewhere else, to keep them put;
+ * in a comparison that penalty would swamp every total, so leave it out and
+ * flag the student instead (missedHandPlacement).
+ */
+export const realScore = (
+  schedule: Schedule,
+  prefs: StudentPreferences[],
+  scoring: ScoringOptions,
+  activities: Activity[],
+) =>
+  scoreScheduleWithBreakdown(
+    schedule,
+    prefs.map((p) => (p.fixed ? { ...p, fixed: undefined } : p)),
+    scoring,
+    activities,
+  );
 
 const blankGrid = <T>(rows: number, cols: number, v: T): T[][] =>
   Array.from({ length: rows }, () => new Array(cols).fill(v));
@@ -184,7 +213,7 @@ export const buildCompareTables = (
 ): CompareTables => {
   const ranks = ranksFromPrefs(rankedPrefs);
   const blocks = inputs.map((input) => {
-    const { totalScore, perStudentScores } = scoreScheduleWithBreakdown(
+    const { totalScore, perStudentScores } = realScore(
       input.schedule,
       prefs,
       scoring,
@@ -230,6 +259,12 @@ export const buildCompareTables = (
     metrics.push({
       label: `Below ${scoring.lowScoreThreshold} (penalized)`,
       f: (b) => count(b, (e) => e.why.includes(`below ${scoring.lowScoreThreshold}`)),
+    });
+  }
+  if (prefs.some((p) => p.fixed)) {
+    metrics.push({
+      label: "Not where placed by hand",
+      f: (b) => count(b, (e) => e.missedHandPlacement),
     });
   }
   metrics.push({ label: "", f: () => "" });
@@ -312,7 +347,8 @@ export const buildCompareTables = (
         e?.why ?? "",
       );
       const c = FIRST + i * BW;
-      if (sc !== undefined) rBg[r][c] = scoreColor(sc, top, lowOn ? scoring.lowScoreThreshold : 0);
+      if (e?.missedHandPlacement) rBg[r][c] = MISSED;
+      else if (sc !== undefined) rBg[r][c] = scoreColor(sc, top, lowOn ? scoring.lowScoreThreshold : 0);
       if (i > 0 && e?.activity !== blocks[0].explained.get(s)?.activity) rBold.push([r, c]);
     });
     rValues.push(row);
@@ -362,7 +398,7 @@ export const summarizeSchedule = (
   scoring: ScoringOptions,
   ranks = ranksFromPrefs(prefs),
 ): ScheduleSummary => {
-  const { totalScore } = scoreScheduleWithBreakdown(schedule, prefs, scoring, activities);
+  const { totalScore } = realScore(schedule, prefs, scoring, activities);
   const explained = explainSchedule(schedule, prefs, scoring, ranks);
   const choice: [number, number, number, number] = [0, 0, 0, 0];
   let noChoice = 0;
