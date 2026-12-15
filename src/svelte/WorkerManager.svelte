@@ -367,6 +367,118 @@
   let saveBuildTotal = 0;
   let saveBuildCancel = false;
 
+  // ---- Load saved build data ----
+  let loadBuildBusy = false;
+  let loadBuildMessage = "";
+  let loadBuildError = "";
+  let mismatchedSameSize: Partial<ScheduleInfo>[] = [];
+
+  const savedStudentCount = (id: string): number | null => {
+    try {
+      const arr = JSON.parse(atob(id));
+      return Array.isArray(arr) ? arr.length : null;
+    } catch (e) {
+      return null; // unreadable id: reported via the "unreadable" count
+    }
+  };
+
+  // Decode saved rows into full schedules (scored against current data) and
+  // merge them into the current list without dropping anything already there.
+  const addSavedSchedules = (rows: Partial<ScheduleInfo>[]) => {
+    const known = new Set(schedules.map((s) => s.id));
+    const added: ScheduleInfo[] = [];
+    const failed: string[] = [];
+    for (const row of rows) {
+      if (!row.id || known.has(row.id)) continue;
+      try {
+        const schedule = idToSchedule(
+          row.id,
+          schedulerData.studentPreferences,
+          schedulerData.activities,
+        );
+        const score = scoreSchedule(
+          schedule,
+          schedulerData.studentPreferences,
+          schedulerData.scoringOptions,
+          schedulerData.activities,
+        );
+        added.push({ ...(row as ScheduleInfo), schedule, score });
+        known.add(row.id);
+      } catch (e) {
+        failed.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    if (added.length) {
+      // Oldest first, best last, so the best saved one shows as "latest".
+      added.sort((a, b) => a.score - b.score);
+      schedules = [...schedules, ...added];
+    }
+    return { added, failed };
+  };
+
+  const loadBuildData = async () => {
+    if (!data || !schedulerData) {
+      loadBuildError = "Load preferences first.";
+      return;
+    }
+    loadBuildBusy = true;
+    loadBuildMessage = "";
+    loadBuildError = "";
+    mismatchedSameSize = [];
+    try {
+      const rows = (await GoogleAppsScript.readBuildData(data)) as (Partial<ScheduleInfo> & { hashMatch?: boolean })[];
+      if (!rows.length) {
+        loadBuildMessage = "No saved schedules found in the Build sheet.";
+        return;
+      }
+      const matching = rows.filter((r) => r.hashMatch);
+      const other = rows.filter((r) => !r.hashMatch);
+      const current = schedulerData.studentPreferences.length;
+      mismatchedSameSize = other.filter((r) => savedStudentCount(r.id) === current);
+      const otherSizes = new Set(
+        other
+          .map((r) => savedStudentCount(r.id))
+          .filter((n) => n !== null && n !== current),
+      );
+      const { added, failed } = addSavedSchedules(matching);
+      const parts: string[] = [];
+      if (added.length) {
+        const best = Math.max(...added.map((a) => a.score));
+        parts.push(`Loaded ${added.length} saved schedule${added.length == 1 ? "" : "s"} (best score ${best}).`);
+      } else if (matching.length) {
+        parts.push(`All ${matching.length} matching saved schedules are already loaded.`);
+      } else {
+        parts.push("None of the saved schedules match the preferences loaded now.");
+      }
+      if (otherSizes.size) {
+        const n = other.length - mismatchedSameSize.length;
+        parts.push(
+          `${n} saved schedule${n == 1 ? " has" : "s have"} ${Array.from(otherSizes).join(" or ")} students, but ${current} are loaded now. ` +
+            `If you built them with "Include students w/ no preferences" ticked, tick it and Load Preferences again, then load.`,
+        );
+      }
+      loadBuildMessage = parts.join(" ");
+      if (failed.length) {
+        loadBuildError = `${failed.length} saved schedule${failed.length == 1 ? "" : "s"} could not be read: ${failed[0]}`;
+      }
+    } catch (e) {
+      loadBuildError = `Could not read build data: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      loadBuildBusy = false;
+    }
+  };
+
+  const loadMismatchedAnyway = () => {
+    const { added, failed } = addSavedSchedules(mismatchedSameSize);
+    mismatchedSameSize = [];
+    loadBuildMessage = added.length
+      ? `Loaded ${added.length} more, rescored against current preferences (best score ${Math.max(...added.map((a) => a.score))}).`
+      : "Nothing new to load.";
+    if (failed.length) {
+      loadBuildError = `${failed.length} saved schedule${failed.length == 1 ? "" : "s"} could not be read: ${failed[0]}`;
+    }
+  };
+
   const writeScheduleToSheet = async (schedInfo: ScheduleInfo) => {
     if (!schedInfo?.schedule) return;
     writeScheduleBusy = "Writing schedule...";
@@ -405,34 +517,24 @@
       >
     </TabBar>
     <div class="content" class:visible={tab == "load"}>
-      <Button
-        on:click={() => {
-          saveBuildBusy = "Reading build data...";
-          GoogleAppsScript.readBuildData(data).then((scheduleInfo) => {
-            for (let s of scheduleInfo) {
-              if (!s.schedule) {
-                s.schedule = idToSchedule(
-                  s.id,
-                  data.studentPreferences,
-                  data.activities,
-                );
-                s.score = scoreSchedule(
-                  s.schedule,
-                  data.studentPreferences,
-                  data.scoringOptions,
-                  data.activities,
-                );
-              }
-            }
-            schedules = scheduleInfo;
-            saveBuildBusy = "";
-          });
-        }}>Load Build Data</Button
+      <Button disabled={loadBuildBusy} on:click={loadBuildData}
+        >Load Build Data</Button
       >
-      {#if saveBuildBusy}
+      {#if loadBuildBusy}
         <Progress state="inprogress" indeterminate={true}>
-          {saveBuildBusy}
+          Reading saved schedules…
         </Progress>
+      {/if}
+      {#if loadBuildMessage}<p aria-live="polite">{loadBuildMessage}</p>{/if}
+      {#if loadBuildError}<p role="alert">{loadBuildError}</p>{/if}
+      {#if mismatchedSameSize.length}
+        <p>
+          {mismatchedSameSize.length} saved schedule{mismatchedSameSize.length == 1 ? " was" : "s were"}
+          saved from different preferences (the sheet changed since saving), but
+          for the same students. You can load them anyway; they'll be rescored
+          against the current preferences.
+        </p>
+        <Button on:click={loadMismatchedAnyway}>Load them anyway</Button>
       {/if}
     </div>
     <div class="content" class:visible={tab == "save"}>
@@ -442,30 +544,35 @@
           saveBuildBusy = "Saving build data...";
           saveBuildInProgress = true;
           saveBuildCancel = false;
-          // Batch it if we have too much data...
-          let bestHalf = schedules
+          // Save the best half, in batches of 200.
+          let bestHalf = [...schedules]
             .sort((a, b) => b.score - a.score)
-            .slice(0, schedules.length / 2);
+            .slice(0, Math.ceil(schedules.length / 2));
+          const toSave = bestHalf.length;
+          const bestScore = bestHalf[0]?.score;
           saveBuildTotal = Math.ceil(bestHalf.length / 200);
           saveBuildProgress = 0;
-          while (bestHalf.length) {
-            if (saveBuildCancel) {
-              break;
+          let saved = 0;
+          try {
+            while (bestHalf.length) {
+              if (saveBuildCancel) {
+                break;
+              }
+              const batch = bestHalf.splice(0, 200);
+              await GoogleAppsScript.writeBuildData(batch, data);
+              saved += batch.length;
+              saveBuildProgress += 1;
             }
-            await GoogleAppsScript.writeBuildData(
-              bestHalf.splice(0, 200),
-              data,
-            );
-            saveBuildProgress += 1;
+            saveBuildBusy = saveBuildCancel
+              ? `Save stopped after ${saved} of ${toSave} schedules.`
+              : `Saved the best ${saved} schedules (best score ${bestScore}).`;
+          } catch (e) {
+            saveBuildBusy = `Save failed after ${saved} of ${toSave} schedules: ${e instanceof Error ? e.message : String(e)}`;
+          } finally {
+            saveBuildInProgress = false;
+            saveBuildProgress = 0;
+            saveBuildTotal = 0;
           }
-          saveBuildInProgress = false;
-          if (saveBuildCancel) {
-            saveBuildBusy = "Save canceled.";
-          } else {
-            saveBuildBusy = "";
-          }
-          saveBuildProgress = 0;
-          saveBuildTotal = 0;
         }}>Save Build Data</Button
       >
       {#if saveBuildInProgress}

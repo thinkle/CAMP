@@ -46,10 +46,10 @@ export const GoogleAppsScript = {
       });
     },
 
-     readBuildData(preferenceData: import("/Users/thinkle/BackedUpProjects/gas/CAMP/src/types").PreferenceData): Promise<Partial<import("../types").ScheduleInfo>[]> {
+     readBuildData(preferenceData: import("/Users/thinkle/BackedUpProjects/gas/CAMP/src/types").PreferenceData): Promise<import("../gas/buildData").SavedScheduleRow[]> {
       return new Promise((resolve, reject) => {
         google.script.run
-          .withSuccessHandler((result: Partial<import("../types").ScheduleInfo>[]) => resolve(result))
+          .withSuccessHandler((result: import("../gas/buildData").SavedScheduleRow[]) => resolve(result))
           .withFailureHandler((error: any) => reject(error))
           .readBuildData(preferenceData);
       });

@@ -39,22 +39,27 @@ export function readRawBuildData(): {
   return schedules;
 }
 
-export function readBuildData(preferenceData: PreferenceData): Partial<ScheduleInfo>[] {
-  let schedules: Partial<ScheduleInfo>[] = [];
-  let targetHash = computeHash(preferenceData);
-  console.log("Looking for hash", targetHash);
-  let nonMatchingHashes = new Set();
+export type SavedScheduleRow = Partial<ScheduleInfo> & {
+  /** True when the row was saved from the same preference data as now. */
+  hashMatch: boolean;
+};
+
+/* Returns every saved row, flagged with whether it was saved from the same
+preference data as `preferenceData`. The client decides what to do with
+rows that don't match (and explains why), instead of them silently vanishing. */
+export function readBuildData(
+  preferenceData: PreferenceData
+): SavedScheduleRow[] {
+  const targetHash = computeHash(preferenceData);
+  const rows: SavedScheduleRow[] = [];
+  const seen = new Set<string>();
   for (let { id, score, alg, generation, hash } of readRawBuildData()) {
-    if (hash !== targetHash) {
-      nonMatchingHashes.add(hash);
-      continue;
-    }
-    // Partial schedule information, not including full schedule details
-    schedules.push({ id, score, alg, generation, invalid: "" });
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    // Partial schedule information; the client decodes the full schedule.
+    rows.push({ id, score, alg, generation, invalid: "", hashMatch: hash === targetHash });
   }
-  console.log("Found ", schedules.length, "schedules");
-  console.log("Non-matching hashes", Array.from(nonMatchingHashes));
-  return schedules;
+  return rows;
 }
 
 function computeHash(preferenceData: PreferenceData) {
@@ -157,7 +162,11 @@ export function writeBuildData(
   for (let s of existingData) {
     existingIds.add(s.id);
   }
-  let newData = data.filter((d) => !existingIds.has(d[3]));
+  let newData = data.filter((d) => {
+    if (existingIds.has(d[3])) return false;
+    existingIds.add(d[3]); // also drop duplicates within this batch
+    return true;
+  });
   if (newData.length > 0) {
     sheet
       .getRange(existingData.length + 2, 1, newData.length, newData[0].length)
