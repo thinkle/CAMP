@@ -7,6 +7,7 @@ import type {
 import { DEFAULT_SCORING_OPTIONS } from "../../types";
 import { scoreSchedule, scoreScheduleWithBreakdown, validateSchedule } from "../scoring/scoreSchedule";
 import { getCohorts } from "../heuristics/assignByCohorts";
+import { improveWithChains } from "./chainImprover";
 
 const getScheduleData = (
   schedule: Schedule,
@@ -407,6 +408,14 @@ export const improveSchedule = (
   );
 
   const strategies: ImprovementStrategy[] = [
+    {
+      // Multi-student move chains (see chainImprover.ts). Cheap thanks to
+      // incremental scoring, and finds what pairwise swaps can't.
+      name: "Chains",
+      fn: (s) =>
+        improveWithChains(s, studentPreferences, activities, scoringOptions)
+          .schedule,
+    },
     {
       name: "Least Happy",
       fn: (s) =>
