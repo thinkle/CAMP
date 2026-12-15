@@ -24,7 +24,6 @@
 
   type Rule = "auto" | "open" | "closed";
   let rules: Record<string, Rule> = {};
-  let timeLimitMinutes = 5;
   let showRules = false;
 
   let solverWorker: Worker | null = null;
@@ -85,7 +84,6 @@
           // A starting schedule only helps if it obeys the open/closed rules;
           // the solver checks and ignores one that doesn't.
           start: startSchedule && !startSchedule.invalid ? startSchedule.schedule : undefined,
-          timeLimitSeconds: Math.max(5, Math.round(timeLimitMinutes * 60)),
           forceOpen,
           forceClosed,
         },
@@ -183,7 +181,8 @@
   <p class="hint">
     Works out the highest-scoring valid schedule for the current weights, and
     proves nothing beats it. Change weights or the rules below and run it again
-    to see what that choice costs.
+    to see what that choice costs. It runs until it proves the best, or until
+    you press Stop (it keeps the best schedule found so far).
   </p>
 
   <div class="controls">
@@ -193,11 +192,6 @@
     {#if running}
       <Button on:click={stop}>Stop</Button>
     {/if}
-    <label class="limit">
-      Give up after
-      <input type="number" min="0.1" step="0.5" bind:value={timeLimitMinutes} disabled={running} />
-      min
-    </label>
   </div>
 
   <details bind:open={showRules}>
@@ -270,12 +264,6 @@
     align-items: center;
     gap: 0.5em;
     margin-bottom: 0.5em;
-  }
-  .limit {
-    font-size: 12px;
-  }
-  .limit input {
-    width: 4em;
   }
   details {
     font-size: 12px;

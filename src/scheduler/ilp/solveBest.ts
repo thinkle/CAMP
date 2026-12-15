@@ -87,11 +87,9 @@ const runOnce = (
       matrix: model.matrix,
       integrality: model.integrality as any,
     });
-    m.options.set({
-      output_flag: false,
-      mip_rel_gap: 0,
-      time_limit: options.timeLimitSeconds ?? 300,
-    });
+    m.options.set({ output_flag: false, mip_rel_gap: 0 });
+    // No limit unless asked: it runs until it proves the best or is stopped.
+    if (options.timeLimitSeconds) m.options.set("time_limit", options.timeLimitSeconds);
     if (options.start) {
       const v = built.encode(options.start);
       if (v) {
