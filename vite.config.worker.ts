@@ -16,6 +16,26 @@ export default defineConfig({
   },
    plugins: [
     {
+      // The solver package points at its 4MB highs.wasm with
+      // new URL("highs.wasm", import.meta.url), which library mode would
+      // inline into the worker as base64. The worker downloads the wasm
+      // itself only when "Find best" runs (see loadHighs in worker/main.ts),
+      // so keep it out of the bundle.
+      name: "keep-highs-wasm-out",
+      transform(code, id) {
+        if (!id.includes("/node_modules/highs/")) return null;
+        // Also: library mode turns import.meta.url into document.baseURI,
+        // and there is no document in a worker.
+        const out = code
+          .replace('new URL("highs.wasm",import.meta.url).href', '"highs.wasm"')
+          .replaceAll("import.meta.url", "self.location.href");
+        if (!out.includes('return "highs.wasm"}')) {
+          this.error("highs.wasm reference not rewritten; check the highs package build");
+        }
+        return { code: out, map: null };
+      },
+    },
+    {
       name: "rename-worker",
       writeBundle(options, bundle) {
         const distDir = path.resolve(__dirname, "./dist");

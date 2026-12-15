@@ -74,7 +74,14 @@ export type WorkerMessage = {
     | "generated"
     | "evolved"
     | "started"
-    | "clustered";
+    | "clustered"
+    | "solverProgress"
+    | "solverDone";
+  /** Solver: best score found so far, and proven ceiling. */
+  best?: number;
+  bound?: number;
+  seconds?: number;
+  usedForbidden?: boolean;
   map?: FamilyClusters;
   clusters?: ClusterInfo[];
   message: string;

@@ -19,6 +19,8 @@ import type {
   ScoringOptions,
 } from "../types";
 import { DEFAULT_SCORING_OPTIONS } from "../types";
+import highsLoader from "highs";
+import { solveBest } from "../scheduler/ilp/solveBest";
 import {
   MinimumSizeError,
   CapacityError,
@@ -306,6 +308,95 @@ async function evolveGenerations(
   });
 }
 
+// ---- Find best (integer-programming solver) ----
+// The solver (HiGHS, compiled to WebAssembly) is ~4MB, so we only download it
+// the first time someone clicks "Find best", not every time a worker starts.
+// The solve itself blocks this worker, so the page stops it by terminating
+// the worker; every better schedule is posted as soon as it is found, so
+// nothing is lost.
+const HIGHS_VERSION = "1.16.0";
+let highsPromise: Promise<any> | null = null;
+const loadHighs = () => {
+  if (!highsPromise) {
+    // Must match the installed "highs" package version (package.json).
+    const url = `https://cdn.jsdelivr.net/npm/highs@${HIGHS_VERSION}/build/highs.wasm`;
+    highsPromise = fetch(url)
+      .then((r) => {
+        if (!r.ok) throw new Error(`Could not download the solver (${r.status} from ${url})`);
+        return r.arrayBuffer();
+      })
+      // highs 1.16's loader ignores its documented `wasmBinary` option, but
+      // honours Emscripten's instantiateWasm hook, so hand it the module here.
+      .then(
+        (bytes) =>
+          new Promise((resolve, reject) => {
+            highsLoader({
+              instantiateWasm: (
+                imports: WebAssembly.Imports,
+                done: (i: WebAssembly.Instance) => void,
+              ) => {
+                WebAssembly.instantiate(bytes, imports).then((r) => done(r.instance), reject);
+                return {};
+              },
+            } as any).then(resolve, reject);
+          }),
+      )
+      .catch((e) => {
+        highsPromise = null; // let the next click try again
+        throw e;
+      });
+  }
+  return highsPromise;
+};
+
+async function findBest(
+  prefs: StudentPreferences[],
+  activities: Activity[],
+  scoringOptions: ScoringOptions,
+  options: {
+    start?: Schedule;
+    timeLimitSeconds?: number;
+    forceOpen?: string[];
+    forceClosed?: string[];
+  },
+) {
+  postMessage({ type: "started", message: "Loading the solver..." });
+  const highs = await loadHighs();
+  postMessage({ type: "started", message: "Building the model..." });
+  let last = -Infinity;
+  const result = solveBest(highs, prefs, activities, scoringOptions, {
+    ...options,
+    onProgress: (p) =>
+      postMessage({
+        type: "solverProgress",
+        message: "Searching",
+        best: p.best,
+        bound: p.bound,
+        seconds: p.seconds,
+      }),
+    onImproved: (schedule) => {
+      const info = createScheduleInfo(schedule, prefs, activities, "Find best (solver)", 0, scoringOptions);
+      if (info.score <= last) return;
+      last = info.score;
+      postMessage({ type: "improved", message: `Solver found ${info.score}`, schedule: info });
+    },
+  });
+  let schedule: ScheduleInfo | undefined;
+  if (result.schedule) {
+    schedule = createScheduleInfo(result.schedule, prefs, activities, "Find best (solver)", 0, scoringOptions);
+  }
+  postMessage({
+    type: "solverDone",
+    complete: true,
+    message: result.status,
+    schedule,
+    best: schedule?.score,
+    bound: result.bound,
+    seconds: result.seconds,
+    usedForbidden: result.usedForbidden,
+  });
+}
+
 function selectSurvivors(offspring: ScheduleInfo[], targetSize: number) {
   offspring.sort((a, b) => b.score - a.score); // sort from best to worst
   return offspring.slice(0, targetSize);
@@ -371,6 +462,17 @@ self.onmessage = (e) => {
           complete: true,
           message: "Done clustering schedules",
         });
+        break;
+
+      case "optimize":
+        findBest(payload.prefs, payload.activities, scoringOptions, payload.options || {}).catch(
+          (err) =>
+            postMessage({
+              type: "error",
+              message: err instanceof Error ? err.message : String(err),
+              complete: true,
+            }),
+        );
         break;
 
       case "stop":

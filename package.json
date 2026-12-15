@@ -48,6 +48,7 @@
     "contain-css-svelte": "^0.1.0",
     "google-apps-script-run-ts-mocks": "^0.0.3",
     "google-apps-script-svelte-components": "^0.0.3",
+    "highs": "1.16.0",
     "js-combinatorics": "^2.1.2",
     "svelte": "4.2.2",
     "vitest": "^3.0.3"

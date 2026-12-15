@@ -1,6 +1,7 @@
 <script lang="ts">
   import Progress from "./Progress.svelte";
   import AutoBuild from "./AutoBuild.svelte";
+  import FindBest from "./FindBest.svelte";
   import LatestSchedules from "./LatestSchedules.svelte";
   import Clusterer from "./Clusterer.svelte";
 
@@ -51,6 +52,11 @@
     : null;
 
   let worker: WorkerLike | null = null;
+  let workerBlobUrl: string | null = null;
+  const getWorkerUrl = async () => {
+    await initializeWorkerIfNeeded();
+    return workerBlobUrl;
+  };
 
   let workerMessages: {
     [key: string]: WorkerMessage;
@@ -123,6 +129,7 @@
         type: "application/javascript",
       });
       const blobUrl = URL.createObjectURL(blob);
+      workerBlobUrl = blobUrl;
 
       // Initialize the worker
       worker = new WorkerPool(blobUrl, 4);
@@ -590,6 +597,13 @@
       {/if}
     </div>
     <div class="content" class:visible={tab == "auto"}>
+      <FindBest
+        {schedulerData}
+        {getWorkerUrl}
+        startSchedule={bestSchedule}
+        {addSchedule}
+        onWrite={writeScheduleToSheet}
+      />
       <AutoBuild
         {stopWorker}
         {worker}
