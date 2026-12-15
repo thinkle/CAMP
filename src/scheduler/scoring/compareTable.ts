@@ -74,6 +74,16 @@ export const explainSchedule = (
   for (const { student, activity } of schedule) {
     if (!where.has(student)) where.set(student, activity);
   }
+  // Who asked for whom: peer -> [{ who asked, their list position }]
+  const askedBy = new Map<string, { by: string; rank: number }[]>();
+  for (const p of prefs) {
+    p.peer.forEach((pp, i) => {
+      if (pp.peer === p.identifier) return;
+      const list = askedBy.get(pp.peer) ?? [];
+      list.push({ by: p.identifier, rank: i + 1 });
+      askedBy.set(pp.peer, list);
+    });
+  }
   const out = new Map<string, StudentExplanation>();
   for (const [student, activity] of where) {
     const p = byName.get(student);
@@ -115,6 +125,14 @@ export const explainSchedule = (
       parts.push(
         scoring.noPeerPenalty ? `no friends ${fmt(-scoring.noPeerPenalty)}` : "no friends",
       );
+    }
+    // One-way requests: someone here asked for this student, but this
+    // student didn't list them. The points go to the asker, not to this
+    // student's score, so no number is shown.
+    for (const { by, rank: r } of askedBy.get(student) ?? []) {
+      if (where.get(by) !== activity) continue;
+      if (p.peer.some((x) => x.peer === by)) continue; // shown above as mutual
+      parts.push(`wanted by ${shortName(by)} (their #${r})`);
     }
     if (
       scoring.lowScoreThreshold > 0 &&

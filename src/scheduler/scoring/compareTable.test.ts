@@ -96,6 +96,14 @@ describe("buildCompareTable", () => {
     }
   });
 
+  it("mentions one-way requests without counting them", () => {
+    // In A, Bo listed Cy (#1) but Cy didn't list Bo; Cy listed Ann (#1),
+    // who didn't list Cy.
+    expect(find("Moe, Cy")[4]).toContain("wanted by Bo R. (their #1)");
+    expect(find("Doe, Ann")[4]).toContain("wanted by Cy M. (their #1)");
+    expect(find("Doe, Ann")[4]).not.toContain("wanted by Bo R."); // mutual, shown as "with"
+  });
+
   it("summarizes choices and activity sizes", () => {
     const label = (s: string) => t.values.find((r) => r[0] === s)!;
     expect(label("Got 1st choice")[2]).toBe(2); // Ann, Cy in A
