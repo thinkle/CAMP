@@ -495,6 +495,7 @@
         {lastWorkerState}
         {clusters}
         onExplore={() => (tab = "explore")}
+        onWrite={writeScheduleToSheet}
       />
     </div>
     <div class="content" class:visible={tab == "build"}>

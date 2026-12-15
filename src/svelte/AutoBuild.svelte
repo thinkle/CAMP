@@ -26,6 +26,29 @@
   export let stopWorker: (workerId: number) => void;
   export let clusters: ClusterInfo[] = [];
   export let onExplore: () => void = () => {};
+  export let onWrite: (schedule: ScheduleInfo) => Promise<void> = async () => {};
+
+  // Snapshot the best schedule at click time: the search may keep finding
+  // better ones while the write is running.
+  let writing = false;
+  let writeResult = "";
+  let writeError = "";
+  const writeBest = async () => {
+    const target = bestSchedule;
+    if (!target || writing) return;
+    writing = true;
+    writeError = "";
+    writeResult = `Writing schedule with score ${target.score}…`;
+    try {
+      await onWrite(target);
+      writeResult = `Wrote schedule with score ${target.score} at ${new Date().toLocaleTimeString()}.`;
+    } catch (error) {
+      writeResult = "";
+      writeError = `Could not write the schedule: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      writing = false;
+    }
+  };
 
   type WorkerState = {
     id: number;
@@ -560,7 +583,19 @@
     </Table>
   {/if}
 
-  {#if bestSchedule}<Button on:click={onExplore}>View schedules</Button>{/if}
+  {#if bestSchedule}
+    <div class="best-actions">
+      <Button disabled={writing} on:click={writeBest}
+        >{writing ? "Writing…" : `Write best schedule (${bestSchedule.score})`}</Button>
+      <Button on:click={onExplore}>View schedules</Button>
+    </div>
+    {#if writing}
+      <Progress state="inprogress" indeterminate={true}>
+        {writeResult} Leave the sheet alone until it finishes.
+      </Progress>
+    {:else if writeResult}<p aria-live="polite">{writeResult}</p>{/if}
+    {#if writeError}<p role="alert">{writeError}</p>{/if}
+  {/if}
 
   {#if activityLog.length > 0}
     <details open class="action-history">
@@ -599,6 +634,7 @@
   .auto-build-controls :global(table) { width: 100%; }
   .auto-build-controls :global(th) { text-align: left; }
   .auto-build-controls :global(td) { text-align: right; }
+  .best-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
   .action-history { margin-top: 0.75rem; }
   .action-history ol { max-height: 16rem; overflow-y: auto; list-style: none; padding: 0; margin: 0.5rem 0; }
   .action-history li { padding: 0.5rem 0; border-bottom: 1px solid var(--border-color, #ccc); overflow-wrap: anywhere; }
