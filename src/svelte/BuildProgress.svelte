@@ -1,28 +1,32 @@
 <script lang="ts">
   import Progress from "./Progress.svelte";
-  import { Button, Bar, MiniButton } from "contain-css-svelte";
+  import { Button, MiniButton } from "contain-css-svelte";
 
   import type { WorkerMessage } from "./../types.ts";
 
   export let workerIds: string[] = [];
   export let workerMessages: Record<string, WorkerMessage> = {};
   export let stopWorker: (id: string) => void;
-  let hidden = new Set();
+  // Reassign (not mutate) so Svelte notices the change.
+  let hidden = new Set<string>();
+  const hide = (id: string) => (hidden = new Set(hidden).add(id));
+  const show = (id: string) => {
+    const next = new Set(hidden);
+    next.delete(id);
+    hidden = next;
+  };
 </script>
 
 <div class="progress">
   {#each workerIds as id}
     {@const message = workerMessages[id]}
-    {#if !hidden.has(id) || !message.complete}
-      <Bar>
+    {#if message && (!hidden.has(id) || !message.complete)}
+      <div class="job">
         <Progress
           state={message.complete ? "complete" : "inprogress"}
-          indeterminate={!message.total}
-          --progress-font-size="12px"
-          --progress-height="4em"
-          max={message.total}
-          value={message.count}
-          key={id}
+          indeterminate={!message.complete && !message.total}
+          max={message.complete && !message.total ? 1 : message.total}
+          value={message.complete && !message.total ? 1 : message.count}
         >
           {#if message.message}{message.message}
           {/if}
@@ -39,12 +43,14 @@
         {#if !message.complete}
           <Button on:click={() => stopWorker(id)}>Stop</Button>
           {#if hidden.has(id)}
-            <MiniButton on:click={() => hidden.delete(id)}>&plus;</MiniButton>
+            <MiniButton on:click={() => show(id)}>&plus;</MiniButton>
           {/if}
         {:else}
-          <MiniButton on:click={() => hidden.add(id)}>&times;</MiniButton>
+          <MiniButton on:click={() => hide(id)} aria-label="Dismiss"
+            >&times;</MiniButton
+          >
         {/if}
-      </Bar>
+      </div>
     {/if}
   {/each}
 </div>
@@ -52,5 +58,16 @@
 <style>
   .progress {
     margin-bottom: 1rem;
+  }
+  .job {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    margin-bottom: 0.25em;
+    font-size: 12px;
+  }
+  .job > :global(.progress-container) {
+    flex: 1;
+    min-width: 0;
   }
 </style>
