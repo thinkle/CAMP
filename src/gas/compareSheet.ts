@@ -1,14 +1,22 @@
 import type { Schedule } from "../types";
 import { readData } from "./readData";
 import { preparePreferencesForScheduling } from "../scheduler/utils/normalizePreferences";
-import { buildCompareTable } from "../scheduler/scoring/compareTable";
+import {
+  buildCompareTables,
+  type SheetTable,
+} from "../scheduler/scoring/compareTable";
 
-export const COMPARE_SHEET_NAME = "Compare Schedules";
+export const COMPARE_ROSTERS_SHEET = "Compare Schedules - Rosters";
+export const COMPARE_OVERVIEW_SHEET = "Compare Schedules - Overview";
 
 /**
- * Write several schedules side by side to the "Compare Schedules" sheet
- * (replacing the previous comparison there) and switch to it. Scores and
- * explanations use the preferences currently on the sheets.
+ * Write several schedules side by side to two sheets (replacing the previous
+ * comparison in them) and switch to the rosters:
+ *  - Rosters: one row per student, Activity | Score | Why per schedule, with
+ *    a filter so it can be sorted by activity, and activity cells shaded by
+ *    the student's score.
+ *  - Overview: one column per schedule: totals, choices met, activity sizes.
+ * Scores and explanations use the preferences currently on the sheets.
  */
 export function writeComparison(
   schedules: { label: string; alg?: string; schedule: Schedule }[]
@@ -19,16 +27,58 @@ export function writeComparison(
   for (const s of schedules) for (const a of s.schedule) placed.add(a.student);
   const ranked = studentPreferences.filter((p) => placed.has(p.identifier));
   const prefs = preparePreferencesForScheduling(ranked, activities).studentPreferences;
-  const table = buildCompareTable(schedules, prefs, ranked, activities, scoringOptions);
+  const tables = buildCompareTables(schedules, prefs, ranked, activities, scoringOptions);
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName(COMPARE_SHEET_NAME);
+
+  const overview = writeTable(ss, COMPARE_OVERVIEW_SHEET, tables.overview);
+  overview.setColumnWidth(1, 280);
+  overview.setColumnWidth(2, 70);
+  for (let i = 0; i < schedules.length; i++) overview.setColumnWidth(3 + i, 110);
+  overview.setFrozenRows(1);
+  overview.setFrozenColumns(1);
+
+  const rosters = writeTable(ss, COMPARE_ROSTERS_SHEET, tables.rosters);
+  const { values } = tables.rosters;
+  rosters.setFrozenRows(1);
+  rosters.setFrozenColumns(1);
+  rosters.setColumnWidth(1, 180);
+  rosters.setColumnWidth(2, 60);
+  for (let i = 0; i < schedules.length; i++) {
+    const c = tables.rosters.firstBlockCol + i * tables.rosters.blockWidth + 1; // 1-based
+    rosters.setColumnWidth(c, 220);
+    rosters.setColumnWidth(c + 1, 55);
+    rosters.setColumnWidth(c + 2, 300);
+    rosters
+      .getRange(1, c, values.length, 1)
+      .setBorder(null, true, null, null, null, null, "#999999", SpreadsheetApp.BorderStyle.SOLID);
+  }
+  // A filter on the header row: sort or filter by any schedule's activity.
+  rosters.getRange(1, 1, values.length, values[0].length).createFilter();
+
+  ss.setActiveSheet(rosters);
+  return {
+    sheetName: COMPARE_ROSTERS_SHEET,
+    students: tables.students,
+    differing: tables.differingCount,
+  };
+}
+
+/** Clear (or create) a sheet and write a table with its formatting. */
+function writeTable(
+  ss: GoogleAppsScript.Spreadsheet.Spreadsheet,
+  name: string,
+  table: SheetTable
+): GoogleAppsScript.Spreadsheet.Sheet {
+  let sheet = ss.getSheetByName(name);
   if (sheet) {
+    sheet.getFilter()?.remove();
     sheet.clear();
+    sheet.clearNotes();
     sheet.setFrozenRows(0);
     sheet.setFrozenColumns(0);
   } else {
-    sheet = ss.insertSheet(COMPARE_SHEET_NAME);
+    sheet = ss.insertSheet(name);
   }
   const nRows = table.values.length;
   const nCols = table.values[0].length;
@@ -38,34 +88,20 @@ export function writeComparison(
   if (sheet.getMaxRows() < nRows) {
     sheet.insertRowsAfter(sheet.getMaxRows(), nRows - sheet.getMaxRows());
   }
-  sheet.getRange(1, 1, nRows, nCols).setValues(table.values);
-
-  // Formatting: one batched call per property.
-  const bg: string[][] = table.values.map((r) => r.map(() => null as unknown as string));
-  for (const [r, c] of table.changed) bg[r][c] = "#fff2cc"; // differs from the first schedule
-  sheet.getRange(1, 1, nRows, nCols).setBackgrounds(bg);
-  sheet.getRange(1, 1, 1, nCols).setFontWeight("bold");
-  sheet.getRange(table.studentHeaderRow + 1, 1, 1, nCols).setFontWeight("bold").setBackground("#e8eaf6");
-  sheet.getRange(1, 1, nRows, 1).setFontWeight("bold");
-  sheet.setFrozenRows(1);
-  sheet.setFrozenColumns(1);
-  sheet.setColumnWidth(1, 180);
-  sheet.setColumnWidth(2, 60);
-  for (let i = 0; i < schedules.length; i++) {
-    const c = table.firstBlockCol + i * table.blockWidth + 1; // 1-based
-    sheet.setColumnWidth(c, 200);
-    sheet.setColumnWidth(c + 1, 55);
-    sheet.setColumnWidth(c + 2, 320);
-    // Separate the blocks visually.
-    sheet
-      .getRange(1, c, nRows, 1)
-      .setBorder(null, true, null, null, null, null, "#999999", SpreadsheetApp.BorderStyle.SOLID);
+  const range = sheet.getRange(1, 1, nRows, nCols);
+  range.setValues(table.values);
+  range.setBackgrounds(table.backgrounds as string[][]);
+  const weights = table.values.map((r, i) =>
+    r.map((_, j) => (i === 0 || j === 0 ? "bold" : "normal"))
+  );
+  for (const [r, c] of table.bold) weights[r][c] = "bold";
+  range.setFontWeights(weights);
+  range.setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  sheet.getRange(1, 1, 1, nCols).setBackground("#e8eaf6");
+  if (table.headerNotes) {
+    const notes = [table.headerNotes.slice(0, nCols)];
+    while (notes[0].length < nCols) notes[0].push("");
+    sheet.getRange(1, 1, 1, nCols).setNotes(notes);
   }
-  sheet.getRange(1, 1, nRows, nCols).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
-  ss.setActiveSheet(sheet);
-  return {
-    sheetName: COMPARE_SHEET_NAME,
-    students: nRows - table.studentHeaderRow - 1,
-    differing: table.differingCount,
-  };
+  return sheet;
 }

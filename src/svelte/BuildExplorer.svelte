@@ -30,6 +30,7 @@
   import {
     summarizeSchedule,
     describeDifference,
+    differenceDetails,
     type ScheduleSummary,
   } from "../scheduler/scoring/compareTable";
 
@@ -189,6 +190,12 @@
     const b = summaryOf(other);
     return a && b ? describeDifference(a, b, data!.activities) : "";
   };
+  let expanded: string | null = null;
+  const detailsVsBest = (info: ScheduleInfo) => {
+    const a = summaryOf(bestSchedule);
+    const b = summaryOf(info);
+    return a && b ? differenceDetails(a, b, data!.activities) : null;
+  };
   let pickedSchedules: ScheduleInfo[] = [];
   $: pickedSchedules = checked
     .map((id) => schedules.find((s) => s.id === id))
@@ -254,8 +261,8 @@
 </TabBar>
 {#if checked.length > 0}
   <Bar>
-    {checked.length} Selected
-    <Button on:click={() => (checked = [])}>Clear Selection</Button>
+    {checked.length} selected
+    <Button on:click={() => (checked = [])}>Clear</Button>
     <Button
       on:click={() =>
         onEvolve(schedules.filter(({ id }) => checked.includes(id)))}
@@ -267,46 +274,6 @@
   </Bar>
   {#if compareResult}
     <div class="compare-result">{compareResult}</div>
-  {/if}
-  <div class="diffs">
-    {#if pickedSchedules.length === 1 && bestSchedule && pickedSchedules[0] !== bestSchedule}
-      <div>
-        <b>#1 ({pickedSchedules[0].score}) vs ⭐ best:</b>
-        {diffText(bestSchedule, pickedSchedules[0])}
-      </div>
-    {/if}
-    {#each pickedSchedules.slice(1) as other, k (other.id)}
-      <div>
-        <b>#{k + 2} ({other.score}) vs #1:</b>
-        {diffText(pickedSchedules[0], other)}
-      </div>
-    {/each}
-  </div>
-  {#if lastChecked}
-    <Bar>
-      <span>
-        {#if scheduleView.findIndex((s) => s.id === lastChecked) > -1}
-          <span>
-            {labels[scheduleView.findIndex((s) => s.id === lastChecked)]}
-          </span>
-        {:else}
-          <span>Last</span>
-        {/if}
-        {#if lastCheckedSchedule}
-          ({lastCheckedSchedule.score})
-        {/if}
-      </span>
-      <Button
-        disabled={!lastCheckedSchedule}
-        on:click={() => lastCheckedSchedule && onImprove(lastCheckedSchedule)}
-        >Improve</Button
-      >
-      <Button
-        disabled={!lastCheckedSchedule}
-        on:click={() => lastCheckedSchedule && onWrite(lastCheckedSchedule)}
-        >Write to Sheet</Button
-      >
-    </Bar>
   {/if}
 {/if}
 {#if mode === "schedules"}
@@ -349,9 +316,17 @@
         <th>{label}</th>
       {/each}
     </tr>
-    {#each scheduleView as schedule, i}
+    {#each scheduleView as schedule, i (schedule.id)}
       <tr>
         <th>
+          <div class="row-head">
+          <button
+            class="expander"
+            title="Details and actions for this schedule"
+            aria-expanded={expanded === schedule.id}
+            on:click={() => (expanded = expanded === schedule.id ? null : schedule.id)}
+            >{expanded === schedule.id ? "▾" : "▸"}</button
+          >
           <Checkbox
             checked={checked.indexOf(schedule.id) > -1}
             on:change={() => {
@@ -360,7 +335,8 @@
           >
             {labels[i]}. {schedule.score}
           </Checkbox>
-          <br />{schedule.alg}
+          </div>
+          <div class="alg">{schedule.alg}</div>
         </th>
         <td title={diffText(bestSchedule, schedule) && `vs ⭐: ${diffText(bestSchedule, schedule)}`}>
           {#if schedule == bestSchedule}
@@ -381,6 +357,49 @@
           </td>
         {/each}
       </tr>
+      {#if expanded === schedule.id}
+        <tr class="details">
+          <td colspan={scheduleView.length + 2}>
+            <div class="detail-actions">
+              <Button on:click={() => onImprove(schedule)}>Improve</Button>
+              <Button on:click={() => onWrite(schedule)}>Write to Sheet</Button>
+            </div>
+            {#if schedule === bestSchedule || !bestSchedule}
+              <div class="muted">This is the best schedule so far.</div>
+            {:else}
+              {@const d = detailsVsBest(schedule)}
+              {#if d}
+                <div>
+                  <b>vs ⭐ best:</b>
+                  {d.scoreDelta > 0 ? "+" : ""}{d.scoreDelta} points ·
+                  {d.moved} students placed differently
+                </div>
+                {#if d.sizes.length || d.counts.length}
+                  <table class="diff-table">
+                    <tr><th></th><th>⭐</th><th>this</th></tr>
+                    {#each d.sizes as c}
+                      <tr>
+                        <td title={c.activity}>{c.name}</td>
+                        <td class:closed={c.from === 0}>{c.from || "closed"}</td>
+                        <td class:closed={c.to === 0}>{c.to || "closed"}</td>
+                      </tr>
+                    {/each}
+                    {#each d.counts as c}
+                      <tr class="count-row">
+                        <td>{c.label}</td>
+                        <td>{c.from}</td>
+                        <td>{c.to}</td>
+                      </tr>
+                    {/each}
+                  </table>
+                {:else}
+                  <div class="muted">Same activity sizes and choice counts.</div>
+                {/if}
+              {/if}
+            {/if}
+          </td>
+        </tr>
+      {/if}
     {/each}
   </Table>
 {:else}
@@ -429,12 +448,55 @@
 {/if}
 
 <style>
-  .diffs {
-    font-size: 12px;
-    margin: 0.25em 0 0.5em;
+  .row-head {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
   }
-  .diffs > div {
+  .alg {
+    font-size: 11px;
+  }
+  .expander {
+    border: none;
+    background: none;
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 12px;
+  }
+  .details td {
+    font-size: 12px;
+    text-align: left;
+  }
+  .detail-actions {
+    display: flex;
+    gap: 0.5em;
     margin-bottom: 0.25em;
+  }
+  .diff-table {
+    margin-top: 0.25em;
+    border-collapse: collapse;
+  }
+  .diff-table td,
+  .diff-table th {
+    padding: 1px 6px;
+    border-bottom: 1px solid #ddd;
+    text-align: right;
+  }
+  .diff-table td:first-child {
+    text-align: left;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .diff-table .closed {
+    color: #888;
+  }
+  .count-row td {
+    font-style: italic;
+  }
+  .muted {
+    opacity: 0.7;
   }
   .compare-result {
     font-size: 12px;

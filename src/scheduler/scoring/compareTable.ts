@@ -18,16 +18,23 @@ import { scoreScheduleWithBreakdown } from "./scoreSchedule";
 
 export type CompareInput = { label: string; alg?: string; schedule: Schedule };
 
-export type CompareTable = {
+export type SheetTable = {
   /** Rectangular grid of cell values. */
   values: (string | number)[][];
-  /** Cells (row, col, 0-based) whose value differs from the first schedule. */
-  changed: [number, number][];
-  /** Row index of the student header row (students follow it). */
-  studentHeaderRow: number;
-  /** Number of columns per schedule block, and where the first block starts. */
-  blockWidth: number;
-  firstBlockCol: number;
+  /** Background color per cell, or null. */
+  backgrounds: (string | null)[][];
+  /** Cells (row, col, 0-based) to show in bold (changed from the first schedule). */
+  bold: [number, number][];
+  /** Optional note per header-row cell. */
+  headerNotes?: string[];
+};
+
+export type CompareTables = {
+  /** One column per schedule: totals, choices met, activity sizes. */
+  overview: SheetTable;
+  /** One row per student; Activity | Score | Why per schedule. */
+  rosters: SheetTable & { blockWidth: number; firstBlockCol: number };
+  students: number;
   /** Students whose placement differs between schedules. */
   differingCount: number;
 };
@@ -147,19 +154,31 @@ export const explainSchedule = (
   return out;
 };
 
-export const buildCompareTable = (
+const LOW = "#f4c7c3"; // below the low-score threshold / negative
+const MID = [252, 232, 178]; // pale yellow (score near 0)
+const HIGH = [183, 225, 205]; // green (score near the top)
+const CHANGED = "#fff2cc";
+const CLOSED = "#d9d9d9";
+
+/** Heat-map color for a student's score: red if low, yellow→green above. */
+export const scoreColor = (score: number, top: number, lowThreshold: number) => {
+  if (score < Math.max(lowThreshold, 0) || score < 0) return LOW;
+  const t = top > 0 ? Math.max(0, Math.min(1, score / top)) : 1;
+  const c = MID.map((m, i) => Math.round(m + (HIGH[i] - m) * t));
+  return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+};
+
+const blankGrid = <T>(rows: number, cols: number, v: T): T[][] =>
+  Array.from({ length: rows }, () => new Array(cols).fill(v));
+
+export const buildCompareTables = (
   inputs: CompareInput[],
   prefs: StudentPreferences[],
   rankedPrefs: StudentPreferences[],
   activities: Activity[],
   scoring: ScoringOptions,
-): CompareTable => {
-  const ranks = new Map<string, Map<string, number>>();
-  for (const p of rankedPrefs) {
-    const m = new Map<string, number>();
-    for (const a of p.activity) if (a.rank && !m.has(a.activity)) m.set(a.activity, a.rank);
-    ranks.set(p.identifier, m);
-  }
+): CompareTables => {
+  const ranks = ranksFromPrefs(rankedPrefs);
   const blocks = inputs.map((input) => {
     const { totalScore, perStudentScores } = scoreScheduleWithBreakdown(
       input.schedule,
@@ -172,81 +191,97 @@ export const buildCompareTable = (
     for (const { activity } of input.schedule) sizes.set(activity, (sizes.get(activity) || 0) + 1);
     return { input, totalScore, perStudentScores, explained, sizes };
   });
-
-  const BW = 3; // Activity | Score | Why
-  const FIRST = 2; // Student | Differs | blocks...
-  const width = FIRST + BW * blocks.length;
-  const values: (string | number)[][] = [];
-  const changed: [number, number][] = [];
-  const row = (cells: Record<number, string | number>) => {
-    const r: (string | number)[] = new Array(width).fill("");
-    for (const [c, v] of Object.entries(cells)) r[Number(c)] = v;
-    values.push(r);
-    return values.length - 1;
-  };
-  const perBlock = (first: string, f: (b: (typeof blocks)[number]) => string | number, mark = false) => {
-    const cells: Record<number, string | number> = { 0: first };
-    blocks.forEach((b, i) => (cells[FIRST + i * BW] = f(b)));
-    const r = row(cells);
-    if (mark) {
-      const v0 = values[r][FIRST];
-      blocks.forEach((_, i) => {
-        if (i > 0 && values[r][FIRST + i * BW] !== v0) changed.push([r, FIRST + i * BW]);
-      });
-    }
-    return r;
-  };
-
-  // ---- Header + summary ----
-  {
-    const cells: Record<number, string | number> = { 0: "Schedule" };
-    blocks.forEach((b, i) => {
-      cells[FIRST + i * BW] = b.input.label;
-      cells[FIRST + i * BW + 1] = b.totalScore;
-      cells[FIRST + i * BW + 2] = b.input.alg || "";
-    });
-    row(cells);
-  }
   const students = prefs.map((p) => p.identifier);
+  const differs = (s: string) => {
+    const a0 = blocks[0]?.explained.get(s)?.activity;
+    return blocks.some((b) => b.explained.get(s)?.activity !== a0);
+  };
+  const differingCount = students.filter(differs).length;
+  const movedVsFirst = (b: (typeof blocks)[number]) =>
+    students.filter((s) => b.explained.get(s)?.activity !== blocks[0].explained.get(s)?.activity)
+      .length;
   const count = (b: (typeof blocks)[number], test: (e: StudentExplanation) => boolean) => {
     let n = 0;
     for (const e of b.explained.values()) if (test(e)) n++;
     return n;
   };
-  perBlock("Got 1st choice", (b) => count(b, (e) => e.rank === 1), true);
-  perBlock("Got 2nd choice", (b) => count(b, (e) => e.rank === 2), true);
-  perBlock("Got 3rd choice", (b) => count(b, (e) => e.rank === 3), true);
-  perBlock("Got 4th+ choice", (b) => count(b, (e) => (e.rank ?? 0) >= 4), true);
-  perBlock("Got none of their choices", (b) => count(b, (e) => e.filledForm && !e.rank), true);
-  perBlock("Listed no activities (placed anywhere)", (b) => count(b, (e) => !e.filledForm));
-  perBlock("With a requested friend", (b) => count(b, (e) => e.friends > 0), true);
-  if (scoring.lowScoreThreshold > 0 && scoring.lowScorePenalty > 0) {
-    perBlock(`Below ${scoring.lowScoreThreshold} (penalized)`, (b) =>
-      count(b, (e) => e.why.includes(`below ${scoring.lowScoreThreshold}`)), true);
+  const lowOn = scoring.lowScoreThreshold > 0 && scoring.lowScorePenalty > 0;
+
+  // ---- Overview: Measure | Limits | #1 | #2 | ... ----
+  const metrics: { label: string; limits?: string; f: (b: (typeof blocks)[number]) => string | number; size?: boolean }[] = [
+    { label: "Total score", f: (b) => b.totalScore },
+    { label: "Made by", f: (b) => b.input.alg || "" },
+    { label: "Students placed differently than #1", f: movedVsFirst },
+    { label: "Got 1st choice", f: (b) => count(b, (e) => e.rank === 1) },
+    { label: "Got 2nd choice", f: (b) => count(b, (e) => e.rank === 2) },
+    { label: "Got 3rd choice", f: (b) => count(b, (e) => e.rank === 3) },
+    { label: "Got 4th+ choice", f: (b) => count(b, (e) => (e.rank ?? 0) >= 4) },
+    { label: "Got none of their choices", f: (b) => count(b, (e) => e.filledForm && !e.rank) },
+    { label: "Listed no activities (placed anywhere)", f: (b) => count(b, (e) => !e.filledForm) },
+    { label: "With a requested friend", f: (b) => count(b, (e) => e.friends > 0) },
+  ];
+  if (lowOn) {
+    metrics.push({
+      label: `Below ${scoring.lowScoreThreshold} (penalized)`,
+      f: (b) => count(b, (e) => e.why.includes(`below ${scoring.lowScoreThreshold}`)),
+    });
   }
+  metrics.push({ label: "", f: () => "" });
   for (const act of activities) {
-    perBlock(`Size: ${act.activity}`, (b) => {
-      const n = b.sizes.get(act.activity) || 0;
-      return n === 0 ? "closed" : `${n} / ${act.capacity}`;
-    }, true);
+    metrics.push({
+      label: act.activity,
+      limits: act.minSize ? `${act.minSize}–${act.capacity}` : `up to ${act.capacity}`,
+      f: (b) => b.sizes.get(act.activity) || 0,
+      size: true,
+    });
   }
-  row({});
-
-  // ---- Students ----
-  const headerCells: Record<number, string | number> = { 0: "Student", 1: "Differs?" };
-  blocks.forEach((b, i) => {
-    headerCells[FIRST + i * BW] = `${b.input.label}: Activity`;
-    headerCells[FIRST + i * BW + 1] = `${b.input.label}: Score`;
-    headerCells[FIRST + i * BW + 2] = `${b.input.label}: Why`;
+  const OV_FIRST = 2;
+  const ovCols = OV_FIRST + blocks.length;
+  const ovValues: (string | number)[][] = [
+    ["Measure", "Limits", ...blocks.map((b) => b.input.label)],
+  ];
+  const ovBg = blankGrid<string | null>(metrics.length + 1, ovCols, null);
+  const ovBold: [number, number][] = [];
+  metrics.forEach((m, k) => {
+    const r = k + 1;
+    const vals = blocks.map((b) => (m.label ? m.f(b) : ""));
+    ovValues.push([m.label, m.limits ?? "", ...vals]);
+    vals.forEach((v, i) => {
+      const c = OV_FIRST + i;
+      if (m.size && v === 0) ovBg[r][c] = CLOSED;
+      else if (i > 0 && m.label && m.label !== "Made by" && v !== vals[0]) {
+        ovBg[r][c] = CHANGED;
+        ovBold.push([r, c]);
+      }
+    });
   });
-  const studentHeaderRow = row(headerCells);
 
-  const differs = (s: string) => {
-    const a0 = blocks[0]?.explained.get(s)?.activity;
-    return blocks.some((b) => b.explained.get(s)?.activity !== a0);
-  };
-  // Moved students first, biggest score swing first; students who moved
-  // without any change in score come after them.
+  // ---- Rosters: Student | Moves? | (Activity | Score | Why) per schedule ----
+  const BW = 3;
+  const FIRST = 2;
+  const width = FIRST + BW * blocks.length;
+  const header: (string | number)[] = ["Student", "Moves?"];
+  const notes: string[] = ["", "Blank if every schedule puts the student in the same place."];
+  blocks.forEach((b, i) => {
+    header.push(`${b.input.label} Activity`, `${b.input.label} Score`, `${b.input.label} Why`);
+    const lines = [
+      `${b.input.label}: ${b.input.alg || ""}`.trim(),
+      `Total ${b.totalScore}`,
+      i > 0 ? `${movedVsFirst(b)} students placed differently than ${blocks[0].input.label}` : "",
+      `1st/2nd/3rd/4th+ choice: ${[1, 2, 3].map((r) => count(b, (e) => e.rank === r)).join("/")}/${count(b, (e) => (e.rank ?? 0) >= 4)}`,
+      `None of their choices: ${count(b, (e) => e.filledForm && !e.rank)}`,
+      "Activity cells are shaded by the student's score: red = low, yellow → green = higher.",
+    ].filter(Boolean);
+    notes.push(lines.join("\n"), "", "");
+  });
+
+  // Heat-map top: the 90th percentile of positive scores, so a few huge
+  // friend bonuses don't wash out everyone else.
+  const positives: number[] = [];
+  for (const b of blocks) for (const v of b.perStudentScores.values()) if (v > 0) positives.push(v);
+  positives.sort((a, b) => a - b);
+  const top = positives.length ? positives[Math.floor(positives.length * 0.9)] : 1;
+
   const spread = (s: string) => {
     const scores = blocks.map((b) => b.perStudentScores.get(s) ?? 0);
     return Math.max(...scores) - Math.min(...scores);
@@ -256,25 +291,40 @@ export const buildCompareTable = (
     const db = differs(b) ? 0 : 1;
     return da - db || spread(b) - spread(a) || a.localeCompare(b);
   });
-  let differingCount = 0;
-  for (const s of ordered) {
-    const d = differs(s);
-    if (d) differingCount++;
-    const cells: Record<number, string | number> = { 0: s, 1: d ? "yes" : "" };
+  const rValues: (string | number)[][] = [header];
+  const rBg = blankGrid<string | null>(ordered.length + 1, width, null);
+  const rBold: [number, number][] = [];
+  ordered.forEach((s, k) => {
+    const r = k + 1;
+    const row: (string | number)[] = [s, differs(s) ? "yes" : ""];
     blocks.forEach((b, i) => {
       const e = b.explained.get(s);
-      cells[FIRST + i * BW] = e?.activity ?? "(not placed)";
       const sc = b.perStudentScores.get(s);
-      cells[FIRST + i * BW + 1] = sc === undefined ? "" : Math.round(sc * 100) / 100;
-      cells[FIRST + i * BW + 2] = e?.why ?? "";
+      row.push(
+        e?.activity ?? "(not placed)",
+        sc === undefined ? "" : Math.round(sc * 100) / 100,
+        e?.why ?? "",
+      );
+      const c = FIRST + i * BW;
+      if (sc !== undefined) rBg[r][c] = scoreColor(sc, top, lowOn ? scoring.lowScoreThreshold : 0);
+      if (i > 0 && e?.activity !== blocks[0].explained.get(s)?.activity) rBold.push([r, c]);
     });
-    const r = row(cells);
-    blocks.forEach((_, i) => {
-      if (i > 0 && values[r][FIRST + i * BW] !== values[r][FIRST]) changed.push([r, FIRST + i * BW]);
-    });
-  }
+    rValues.push(row);
+  });
 
-  return { values, changed, studentHeaderRow, blockWidth: BW, firstBlockCol: FIRST, differingCount };
+  return {
+    overview: { values: ovValues, backgrounds: ovBg, bold: ovBold },
+    rosters: {
+      values: rValues,
+      backgrounds: rBg,
+      bold: rBold,
+      headerNotes: notes,
+      blockWidth: BW,
+      firstBlockCol: FIRST,
+    },
+    students: students.length,
+    differingCount,
+  };
 };
 
 // ---- Short "what's different" summaries for the sidebar ----
@@ -328,22 +378,24 @@ export const summarizeSchedule = (
 
 const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "±0");
 
-/**
- * One line: how `other` differs from `base`.
- * e.g. "−598 · 41 move · Philly 0→8 · Nashua 6→1 · 1st +6 · none +5"
- * Activity names are shortened to their first word(s) before ":" or "(".
- */
-export const describeDifference = (
+export type DifferenceDetails = {
+  scoreDelta: number;
+  moved: number;
+  /** Activities whose size changed, openings/closings first, then biggest. */
+  sizes: { activity: string; name: string; from: number; to: number }[];
+  /** Choice counts that changed ("1st", "2nd", ..., "no choice", "with friend"). */
+  counts: { label: string; from: number; to: number }[];
+};
+
+/** How `other` differs from `base`, as data (for tables). */
+export const differenceDetails = (
   base: ScheduleSummary,
   other: ScheduleSummary,
   activities: Activity[],
-): string => {
-  const parts: string[] = [signed(Math.round(other.score - base.score))];
+): DifferenceDetails => {
   let moved = 0;
   for (const [s, a] of other.where) if (base.where.get(s) !== a) moved++;
-  parts.push(`${moved} move`);
-  // Activity size changes: openings/closings first, then the biggest
-  // changes; at most MAX_SIZES listed. Short names only where unambiguous.
+  // Short names only where unambiguous.
   const short = new Map(activities.map((a) => [a.activity, shortActivity(a.activity)]));
   const shortCount = new Map<string, number>();
   for (const v of short.values()) shortCount.set(v, (shortCount.get(v) || 0) + 1);
@@ -351,31 +403,57 @@ export const describeDifference = (
     const sh = short.get(a)!;
     return shortCount.get(sh)! > 1 ? a : sh;
   };
-  const changes = activities
+  const sizes = activities
     .map((act) => ({
+      activity: act.activity,
       name: nameOf(act.activity),
-      a: base.sizes.get(act.activity) || 0,
-      b: other.sizes.get(act.activity) || 0,
+      from: base.sizes.get(act.activity) || 0,
+      to: other.sizes.get(act.activity) || 0,
     }))
-    .filter(({ a, b }) => a !== b)
-    .map((c) => ({ ...c, weight: c.a === 0 || c.b === 0 ? 1e6 : Math.abs(c.b - c.a) }))
-    .sort((x, y) => y.weight - x.weight);
-  const MAX_SIZES = 5;
-  for (const { name, a, b } of changes.slice(0, MAX_SIZES)) {
-    if (a === 0) parts.push(`${name} opens (${b})`);
-    else if (b === 0) parts.push(`${name} closes (was ${a})`);
-    else parts.push(`${name} ${a}→${b}`);
-  }
-  if (changes.length > MAX_SIZES) {
-    parts.push(`${changes.length - MAX_SIZES} more size changes`);
-  }
-  const labels = ["1st", "2nd", "3rd", "4th+"];
-  other.choice.forEach((n, i) => {
-    const d = n - base.choice[i];
-    if (d) parts.push(`${labels[i]} ${signed(d)}`);
+    .filter(({ from, to }) => from !== to)
+    .sort((x, y) => {
+      const wx = x.from === 0 || x.to === 0 ? 1e6 : Math.abs(x.to - x.from);
+      const wy = y.from === 0 || y.to === 0 ? 1e6 : Math.abs(y.to - y.from);
+      return wy - wx;
+    });
+  const counts: DifferenceDetails["counts"] = [];
+  ["1st", "2nd", "3rd", "4th+"].forEach((label, i) => {
+    if (other.choice[i] !== base.choice[i]) {
+      counts.push({ label: `${label} choice`, from: base.choice[i], to: other.choice[i] });
+    }
   });
-  if (other.noChoice !== base.noChoice) parts.push(`no choice ${signed(other.noChoice - base.noChoice)}`);
-  if (other.withFriend !== base.withFriend) parts.push(`with friend ${signed(other.withFriend - base.withFriend)}`);
+  if (other.noChoice !== base.noChoice) {
+    counts.push({ label: "no choice", from: base.noChoice, to: other.noChoice });
+  }
+  if (other.withFriend !== base.withFriend) {
+    counts.push({ label: "with a friend", from: base.withFriend, to: other.withFriend });
+  }
+  return { scoreDelta: Math.round(other.score - base.score), moved, sizes, counts };
+};
+
+/**
+ * One line: how `other` differs from `base` (for tooltips).
+ * e.g. "−598 · 41 move · Philly opens (8) · Nashua 6→1 · 1st +6"
+ */
+export const describeDifference = (
+  base: ScheduleSummary,
+  other: ScheduleSummary,
+  activities: Activity[],
+): string => {
+  const d = differenceDetails(base, other, activities);
+  const parts: string[] = [signed(d.scoreDelta), `${d.moved} move`];
+  const MAX_SIZES = 5;
+  for (const { name, from, to } of d.sizes.slice(0, MAX_SIZES)) {
+    if (from === 0) parts.push(`${name} opens (${to})`);
+    else if (to === 0) parts.push(`${name} closes (was ${from})`);
+    else parts.push(`${name} ${from}→${to}`);
+  }
+  if (d.sizes.length > MAX_SIZES) parts.push(`${d.sizes.length - MAX_SIZES} more size changes`);
+  const labels: Record<string, string> = {
+    "1st choice": "1st", "2nd choice": "2nd", "3rd choice": "3rd", "4th+ choice": "4th+",
+    "no choice": "no choice", "with a friend": "with friend",
+  };
+  for (const c of d.counts) parts.push(`${labels[c.label] ?? c.label} ${signed(c.to - c.from)}`);
   return parts.join(" · ");
 };
 

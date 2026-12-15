@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-  buildCompareTable,
+  buildCompareTables,
+  scoreColor,
   describeDifference,
   shortActivity,
   shortName,
@@ -53,9 +54,10 @@ const scoring: ScoringOptions = {
   lowScorePenalty: 100,
 };
 
-describe("buildCompareTable", () => {
+describe("buildCompareTables", () => {
   const A = {
-    label: "A",
+    label: "#1",
+    alg: "solver",
     schedule: [
       { student: "Doe, Ann", activity: "Hut" },
       { student: "Roe, Bo", activity: "Hut" },
@@ -63,36 +65,44 @@ describe("buildCompareTable", () => {
     ],
   };
   const B = {
-    label: "B",
+    label: "#2",
     schedule: [
       { student: "Doe, Ann", activity: "Hut" },
       { student: "Roe, Bo", activity: "Pottery" },
       { student: "Moe, Cy", activity: "Library" },
     ],
   };
-  const t = buildCompareTable([A, B], prefs, ranked, acts, scoring);
-  const rows = t.values.slice(t.studentHeaderRow + 1);
+  const t = buildCompareTables([A, B], prefs, ranked, acts, scoring);
+  const R = t.rosters;
+  const rows = R.values.slice(1);
   const find = (name: string) => rows.find((r) => r[0] === name)!;
 
-  it("puts students who move first and marks changed cells", () => {
+  it("rosters: one header row, then students who move first", () => {
+    expect(R.values[0].slice(0, 5)).toEqual(["Student", "Moves?", "#1 Activity", "#1 Score", "#1 Why"]);
     expect(rows.map((r) => r[0])).toEqual(["Moe, Cy", "Roe, Bo", "Doe, Ann"]);
     expect(t.differingCount).toBe(2);
     expect(find("Roe, Bo")[1]).toBe("yes");
-    const studentChanges = t.changed.filter(([r]) => r > t.studentHeaderRow);
-    expect(studentChanges.length).toBe(2);
+    expect(R.bold.length).toBe(2); // Bo and Cy in #2
+    expect(R.headerNotes![2]).toContain("Total");
+  });
+
+  it("rosters: activity cells shaded by score", () => {
+    const cyRow = R.values.findIndex((r) => r[0] === "Moe, Cy");
+    expect(R.backgrounds[cyRow][5]).toBe("#f4c7c3"); // −100 in #2: red
+    const annRow = R.values.findIndex((r) => r[0] === "Doe, Ann");
+    expect(R.backgrounds[annRow][2]).toMatch(/^#[0-9a-f]{6}$/);
+    expect(R.backgrounds[annRow][3]).toBeNull(); // only the activity cell
+    expect(scoreColor(100, 100, 2)).toBe("#b7e1cd");
+    expect(scoreColor(0.5, 100, 2)).toBe("#f4c7c3");
   });
 
   it("explains each score so the parts add up", () => {
-    // Bo in A: Hut is his 2nd choice (+5), with Cy (#1, not mutual, 2*0.5)
-    // and Ann (#2, mutual, 5).
     expect(find("Roe, Bo")[3]).toBe(11);
     expect(find("Roe, Bo")[4]).toBe(
       "2nd choice +5 · with Cy M. (#1) +1 · with Ann D. (#2, mutual) +5",
     );
-    // Cy in B: Library isn't on his form at all; no friends; low score.
     expect(find("Moe, Cy")[6]).toBe(-100);
     expect(find("Moe, Cy")[7]).toBe("not a choice · no friends · below 2 −100");
-    // Every "Why" adds up to its score.
     for (const r of rows) {
       for (const c of [2, 5]) {
         const parts = String(r[c + 2]).match(/[+−]\d+(\.\d+)?/g) ?? [];
@@ -103,20 +113,21 @@ describe("buildCompareTable", () => {
   });
 
   it("mentions one-way requests without counting them", () => {
-    // In A, Bo listed Cy (#1) but Cy didn't list Bo; Cy listed Ann (#1),
-    // who didn't list Cy.
     expect(find("Moe, Cy")[4]).toContain("wanted by Bo R. (their #1)");
     expect(find("Doe, Ann")[4]).toContain("wanted by Cy M. (their #1)");
-    expect(find("Doe, Ann")[4]).not.toContain("wanted by Bo R."); // mutual, shown as "with"
+    expect(find("Doe, Ann")[4]).not.toContain("wanted by Bo R.");
   });
 
-  it("summarizes choices and activity sizes", () => {
-    const label = (s: string) => t.values.find((r) => r[0] === s)!;
-    expect(label("Got 1st choice")[2]).toBe(2); // Ann, Cy in A
-    expect(label("Got 1st choice")[5]).toBe(2); // Ann, Bo in B
-    expect(label("Size: Pottery")[2]).toBe("closed");
-    expect(label("Size: Pottery")[5]).toBe("1 / 3");
-    expect(label("Schedule")[3]).toBeTypeOf("number");
+  it("overview: one column per schedule with sizes and changes marked", () => {
+    const O = t.overview;
+    const label = (s: string) => O.values.findIndex((r) => r[0] === s);
+    expect(O.values[0]).toEqual(["Measure", "Limits", "#1", "#2"]);
+    expect(O.values[label("Got 1st choice")].slice(2)).toEqual([2, 2]);
+    expect(O.values[label("Students placed differently than #1")].slice(2)).toEqual([0, 2]);
+    const pot = label("Pottery");
+    expect(O.values[pot].slice(1)).toEqual(["up to 3", 0, 1]);
+    expect(O.backgrounds[pot][2]).toBe("#d9d9d9"); // closed
+    expect(O.backgrounds[pot][3]).toBe("#fff2cc"); // changed vs #1
   });
 
   it("shortens Last, First names", () => {
