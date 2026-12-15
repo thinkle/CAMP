@@ -35,7 +35,7 @@
   import { idToSchedule, realScore } from "../scheduler";
   import type { FamilyClusters } from "../scheduler/hillclimbing/clusterSchedules";
   import { preparePreferencesForScheduling } from "../scheduler/utils/normalizePreferences";
-  import { createScheduleInfo } from "../scheduler/hillclimbing/scheduleInfo";
+  import { scoreExistingSchedule } from "../scheduler/hillclimbing/scheduleInfo";
 
   let clustering = false; // don't duplicate clustering requests...
 
@@ -73,19 +73,17 @@
 
   // Score a schedule against the preferences loaded now. Searches that were
   // started before a reload still send results scored the old way; this
-  // makes every schedule in the list comparable. (It also moves hand-placed
-  // students into place.)
-  const rescore = (info: ScheduleInfo): ScheduleInfo => {
-    if (!schedulerData) return info;
-    return createScheduleInfo(
-      info.schedule,
-      schedulerData.studentPreferences,
-      schedulerData.activities,
-      info.alg,
-      info.generation,
-      schedulerData.scoringOptions,
-    );
-  };
+  // makes every schedule in the list comparable. It never changes the
+  // schedule itself, even for hand placements added since it was made.
+  const rescore = (info: ScheduleInfo): ScheduleInfo =>
+    schedulerData
+      ? scoreExistingSchedule(
+          info,
+          schedulerData.studentPreferences,
+          schedulerData.activities,
+          schedulerData.scoringOptions,
+        )
+      : info;
 
   // When preferences are reloaded, rescore everything already in the list.
   let scoredWith: PreferenceData | null = null;
@@ -103,7 +101,7 @@
     for (const info of schedules) {
       const r = rescore(info);
       if (r.score !== info.score) changed++;
-      if (seen.has(r.id)) continue; // two became the same once pinned
+      if (seen.has(r.id)) continue;
       seen.add(r.id);
       next.push(r);
     }

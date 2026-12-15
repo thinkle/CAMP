@@ -3,7 +3,11 @@ import highsLoader, { type Highs } from "highs";
 import type { Activity, ScoringOptions, StudentPreferences } from "../../types";
 import { DEFAULT_SCORING_OPTIONS } from "../../types";
 import { FIXED_PLACEMENT_PENALTY, realScore, scoreSchedule } from "./scoreSchedule";
-import { pinFixedStudents, createScheduleInfo } from "../hillclimbing/scheduleInfo";
+import {
+  pinFixedStudents,
+  createScheduleInfo,
+  scoreExistingSchedule,
+} from "../hillclimbing/scheduleInfo";
 import { improveWithChains } from "../hillclimbing/chainImprover";
 import { solveBest } from "../ilp/solveBest";
 import { buildCompareTables } from "./compareTable";
@@ -63,7 +67,16 @@ describe("hand-placed students (override column)", () => {
     expect(n[0].fixed).toBe("Hut");
   });
 
-  it("are moved into place by createScheduleInfo", () => {
+  it("never change a schedule someone already has", () => {
+    // A schedule made before the override: rescoring keeps it exactly as made.
+    const old = { schedule: free, score: 0, alg: "old", id: "x", generation: 0 };
+    const r = scoreExistingSchedule(old, prefs, acts, scoring);
+    expect(r.schedule).toBe(free);
+    expect(r.score).toBe(130);
+    expect(r.alg).toBe("old");
+  });
+
+  it("are moved into place in new search results (createScheduleInfo)", () => {
     expect(pinFixedStudents(free, prefs)).toEqual(pinned);
     const info = createScheduleInfo(free, prefs, acts, "test", 0, scoring);
     expect(info.score).toBe(95);
