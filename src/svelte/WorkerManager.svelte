@@ -451,17 +451,16 @@
       const parts: string[] = [];
       if (added.length) {
         const best = Math.max(...added.map((a) => a.score));
-        parts.push(`Loaded ${added.length} saved schedule${added.length == 1 ? "" : "s"} (best score ${best}).`);
+        parts.push(`Loaded ${added.length}, rescored (best ${best}).`);
       } else if (matching.length) {
-        parts.push(`All ${matching.length} matching saved schedules are already loaded.`);
+        parts.push(`All ${matching.length} matching schedules already loaded.`);
       } else {
-        parts.push("None of the saved schedules match the preferences loaded now.");
+        parts.push("No saved schedules match the current students and activities.");
       }
       if (otherSizes.size) {
         const n = other.length - mismatchedSameSize.length;
         parts.push(
-          `${n} saved schedule${n == 1 ? " has" : "s have"} ${Array.from(otherSizes).join(" or ")} students, but ${current} are loaded now. ` +
-            `If you built them with "Include students w/ no preferences" ticked, tick it and Load Preferences again, then load.`,
+          `${n} saved for ${Array.from(otherSizes).join(" or ")} students (${current} loaded now; check "Include students w/ no preferences").`,
         );
       }
       loadBuildMessage = parts.join(" ");
@@ -536,10 +535,9 @@
       {#if loadBuildError}<p role="alert">{loadBuildError}</p>{/if}
       {#if mismatchedSameSize.length}
         <p>
-          {mismatchedSameSize.length} saved schedule{mismatchedSameSize.length == 1 ? " was" : "s were"}
-          saved from different preferences (the sheet changed since saving), but
-          for the same students. You can load them anyway; they'll be rescored
-          against the current preferences.
+          {mismatchedSameSize.length} older or mismatched saves have the same
+          number of students. Loading them is safe only if the student and
+          activity names haven't changed.
         </p>
         <Button on:click={loadMismatchedAnyway}>Load them anyway</Button>
       {/if}
