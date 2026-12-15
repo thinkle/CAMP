@@ -35,6 +35,7 @@
   import { idToSchedule, scoreSchedule } from "../scheduler";
   import type { FamilyClusters } from "../scheduler/hillclimbing/clusterSchedules";
   import { preparePreferencesForScheduling } from "../scheduler/utils/normalizePreferences";
+  import { createScheduleInfo } from "../scheduler/hillclimbing/scheduleInfo";
 
   let clustering = false; // don't duplicate clustering requests...
 
@@ -70,7 +71,49 @@
   let scheduleIdSet: Set<string> = new Set();
   let running: boolean = false;
 
-  const addSchedule = (schedule: ScheduleInfo) => {
+  // Score a schedule against the preferences loaded now. Searches that were
+  // started before a reload still send results scored the old way; this
+  // makes every schedule in the list comparable. (It also moves hand-placed
+  // students into place.)
+  const rescore = (info: ScheduleInfo): ScheduleInfo => {
+    if (!schedulerData) return info;
+    return createScheduleInfo(
+      info.schedule,
+      schedulerData.studentPreferences,
+      schedulerData.activities,
+      info.alg,
+      info.generation,
+      schedulerData.scoringOptions,
+    );
+  };
+
+  // When preferences are reloaded, rescore everything already in the list.
+  let scoredWith: PreferenceData | null = null;
+  let rescoreNote = "";
+  $: if (schedulerData && schedulerData !== scoredWith) {
+    const first = scoredWith === null;
+    scoredWith = schedulerData;
+    if (!first && schedules.length) rescoreAll();
+  }
+  const rescoreAll = () => {
+    const before = schedules.length;
+    const seen = new Set<string>();
+    const next: ScheduleInfo[] = [];
+    let changed = 0;
+    for (const info of schedules) {
+      const r = rescore(info);
+      if (r.score !== info.score) changed++;
+      if (seen.has(r.id)) continue; // two became the same once pinned
+      seen.add(r.id);
+      next.push(r);
+    }
+    schedules = next;
+    scheduleIdSet = seen;
+    rescoreNote = `Rescored ${before} schedules for the new preferences (${changed} changed score).`;
+  };
+
+  const addSchedule = (incoming: ScheduleInfo) => {
+    const schedule = rescore(incoming);
     if (!scheduleIdSet.has(schedule.id)) {
       schedules = [...schedules, schedule];
       scheduleIdSet.add(schedule.id);
@@ -505,6 +548,12 @@
     style:--accordion-summary-open-bg="var(--material-color-blue-grey-800)"
     style:--accordion-summary-open-fg="var(--material-color-blue-grey-50)"
   >
+    {#if rescoreNote}
+      <p class="rescore-note" aria-live="polite">
+        {rescoreNote}
+        <button aria-label="Dismiss" on:click={() => (rescoreNote = "")}>×</button>
+      </p>
+    {/if}
     <TabBar>
       <TabItem active={tab == "auto"} on:click={() => (tab = "auto")}
         >Auto</TabItem
@@ -718,6 +767,15 @@
 {/if}
 
 <style>
+  .rescore-note {
+    font-size: 12px;
+    margin: 0 0 0.5em;
+  }
+  .rescore-note button {
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
   .content {
     display: none;
   }
