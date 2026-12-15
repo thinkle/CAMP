@@ -276,3 +276,113 @@ export const buildCompareTable = (
 
   return { values, changed, studentHeaderRow, blockWidth: BW, firstBlockCol: FIRST, differingCount };
 };
+
+// ---- Short "what's different" summaries for the sidebar ----
+
+export type ScheduleSummary = {
+  score: number;
+  choice: [number, number, number, number]; // got 1st, 2nd, 3rd, 4th+
+  noChoice: number; // filled in the form, got none of their choices
+  withFriend: number;
+  sizes: Map<string, number>;
+  where: Map<string, string>;
+};
+
+/** Form ranks, read from `rank` on each activity preference. */
+export const ranksFromPrefs = (prefs: StudentPreferences[]) => {
+  const ranks = new Map<string, Map<string, number>>();
+  for (const p of prefs) {
+    const m = new Map<string, number>();
+    for (const a of p.activity) if (a.rank && !m.has(a.activity)) m.set(a.activity, a.rank);
+    ranks.set(p.identifier, m);
+  }
+  return ranks;
+};
+
+export const summarizeSchedule = (
+  schedule: Schedule,
+  prefs: StudentPreferences[],
+  activities: Activity[],
+  scoring: ScoringOptions,
+  ranks = ranksFromPrefs(prefs),
+): ScheduleSummary => {
+  const { totalScore } = scoreScheduleWithBreakdown(schedule, prefs, scoring, activities);
+  const explained = explainSchedule(schedule, prefs, scoring, ranks);
+  const choice: [number, number, number, number] = [0, 0, 0, 0];
+  let noChoice = 0;
+  let withFriend = 0;
+  for (const e of explained.values()) {
+    if (e.rank) choice[Math.min(e.rank, 4) - 1]++;
+    else if (e.filledForm) noChoice++;
+    if (e.friends > 0) withFriend++;
+  }
+  const sizes = new Map<string, number>();
+  const where = new Map<string, string>();
+  for (const { student, activity } of schedule) {
+    if (where.has(student)) continue;
+    where.set(student, activity);
+    sizes.set(activity, (sizes.get(activity) || 0) + 1);
+  }
+  return { score: totalScore, choice, noChoice, withFriend, sizes, where };
+};
+
+const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "±0");
+
+/**
+ * One line: how `other` differs from `base`.
+ * e.g. "−598 · 41 move · Philly 0→8 · Nashua 6→1 · 1st +6 · none +5"
+ * Activity names are shortened to their first word(s) before ":" or "(".
+ */
+export const describeDifference = (
+  base: ScheduleSummary,
+  other: ScheduleSummary,
+  activities: Activity[],
+): string => {
+  const parts: string[] = [signed(Math.round(other.score - base.score))];
+  let moved = 0;
+  for (const [s, a] of other.where) if (base.where.get(s) !== a) moved++;
+  parts.push(`${moved} move`);
+  // Activity size changes: openings/closings first, then the biggest
+  // changes; at most MAX_SIZES listed. Short names only where unambiguous.
+  const short = new Map(activities.map((a) => [a.activity, shortActivity(a.activity)]));
+  const shortCount = new Map<string, number>();
+  for (const v of short.values()) shortCount.set(v, (shortCount.get(v) || 0) + 1);
+  const nameOf = (a: string) => {
+    const sh = short.get(a)!;
+    return shortCount.get(sh)! > 1 ? a : sh;
+  };
+  const changes = activities
+    .map((act) => ({
+      name: nameOf(act.activity),
+      a: base.sizes.get(act.activity) || 0,
+      b: other.sizes.get(act.activity) || 0,
+    }))
+    .filter(({ a, b }) => a !== b)
+    .map((c) => ({ ...c, weight: c.a === 0 || c.b === 0 ? 1e6 : Math.abs(c.b - c.a) }))
+    .sort((x, y) => y.weight - x.weight);
+  const MAX_SIZES = 5;
+  for (const { name, a, b } of changes.slice(0, MAX_SIZES)) {
+    if (a === 0) parts.push(`${name} opens (${b})`);
+    else if (b === 0) parts.push(`${name} closes (was ${a})`);
+    else parts.push(`${name} ${a}→${b}`);
+  }
+  if (changes.length > MAX_SIZES) {
+    parts.push(`${changes.length - MAX_SIZES} more size changes`);
+  }
+  const labels = ["1st", "2nd", "3rd", "4th+"];
+  other.choice.forEach((n, i) => {
+    const d = n - base.choice[i];
+    if (d) parts.push(`${labels[i]} ${signed(d)}`);
+  });
+  if (other.noChoice !== base.noChoice) parts.push(`no choice ${signed(other.noChoice - base.noChoice)}`);
+  if (other.withFriend !== base.withFriend) parts.push(`with friend ${signed(other.withFriend - base.withFriend)}`);
+  return parts.join(" · ");
+};
+
+/** "Hidden Philadelphia (Philadelphia, PA)" -> "Hidden Philadelphia";
+ * "Adulting: Car, Home…" -> "Adulting". */
+export const shortActivity = (name: string) => {
+  const cut = name.split(/[:(]/)[0].trim();
+  return cut.length > 22 ? cut.slice(0, 21) + "…" : cut || name;
+};
+

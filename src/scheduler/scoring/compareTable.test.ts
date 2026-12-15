@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { buildCompareTable, shortName } from "./compareTable";
+import {
+  buildCompareTable,
+  describeDifference,
+  shortActivity,
+  shortName,
+  summarizeSchedule,
+} from "./compareTable";
 import type { Activity, ScoringOptions, StudentPreferences } from "../../types";
 import { DEFAULT_SCORING_OPTIONS } from "../../types";
 
@@ -118,3 +124,32 @@ describe("buildCompareTable", () => {
     expect(shortName("Plain Name")).toBe("Plain Name");
   });
 });
+
+describe("describeDifference", () => {
+  it("says what changed in one line", () => {
+    const A = [
+      { student: "Doe, Ann", activity: "Hut" },
+      { student: "Roe, Bo", activity: "Hut" },
+      { student: "Moe, Cy", activity: "Hut" },
+    ];
+    const B = [
+      { student: "Doe, Ann", activity: "Hut" },
+      { student: "Roe, Bo", activity: "Pottery" },
+      { student: "Moe, Cy", activity: "Library" },
+    ];
+    const a = summarizeSchedule(A, ranked, acts, scoring);
+    const b = summarizeSchedule(B, ranked, acts, scoring);
+    const line = describeDifference(a, b, acts);
+    expect(line).toMatch(/^[−+±]/);
+    expect(line).toContain("2 move");
+    expect(line).toContain("Hut 3→1");
+    expect(line).toContain("Pottery opens (1)");
+    expect(line).toContain("Library opens (1)");
+    expect(describeDifference(a, a, acts)).toBe("±0 · 0 move");
+  });
+  it("shortens activity names", () => {
+    expect(shortActivity("Hidden Philadelphia (Philadelphia, PA)")).toBe("Hidden Philadelphia");
+    expect(shortActivity("Adulting: Car, Home, and Finance Maintenance")).toBe("Adulting");
+  });
+});
+

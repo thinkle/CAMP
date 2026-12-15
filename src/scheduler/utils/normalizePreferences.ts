@@ -17,6 +17,8 @@ const cloneStudentPreferences = (
     activity: pref.activity.map((activityPref) => ({
       activity: activityPref.activity,
       weight: activityPref.weight,
+      // Form rank is display-only ("1st choice"); keep it when present.
+      ...(activityPref.rank ? { rank: activityPref.rank } : {}),
     })),
     peer: pref.peer.map((peerPref) => ({
       peer: peerPref.peer,

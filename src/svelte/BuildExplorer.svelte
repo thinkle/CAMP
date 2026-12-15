@@ -27,6 +27,11 @@
   } from "./../types.ts";
   import type { FamilyClusters } from "../scheduler/hillclimbing/clusterSchedules";
   import { GoogleAppsScript } from "./gasApi";
+  import {
+    summarizeSchedule,
+    describeDifference,
+    type ScheduleSummary,
+  } from "../scheduler/scoring/compareTable";
 
   export let data: PreferenceData | null = null;
   export let bestSchedule: ScheduleInfo;
@@ -160,6 +165,35 @@
     }
   }
 
+  // ---- "What's different" summaries ----
+  let summaryCache = new Map<string, ScheduleSummary>();
+  $: data, (summaryCache = new Map());
+  const summaryOf = (info: ScheduleInfo): ScheduleSummary | null => {
+    if (!data || !info) return null;
+    let s = summaryCache.get(info.id);
+    if (!s) {
+      s = summarizeSchedule(
+        info.schedule,
+        data.studentPreferences,
+        data.activities,
+        data.scoringOptions,
+      );
+      summaryCache.set(info.id, s);
+    }
+    return s;
+  };
+  /** How `other` differs from `base`, in one line (for tooltips and the list). */
+  const diffText = (base: ScheduleInfo, other: ScheduleInfo): string => {
+    if (!base || !other || base === other) return "";
+    const a = summaryOf(base);
+    const b = summaryOf(other);
+    return a && b ? describeDifference(a, b, data!.activities) : "";
+  };
+  let pickedSchedules: ScheduleInfo[] = [];
+  $: pickedSchedules = checked
+    .map((id) => schedules.find((s) => s.id === id))
+    .filter(Boolean) as ScheduleInfo[];
+
   // Write the selected schedules side by side to the "Compare Schedules"
   // sheet, in the order they were ticked (the first is the baseline the
   // others are highlighted against).
@@ -234,6 +268,20 @@
   {#if compareResult}
     <div class="compare-result">{compareResult}</div>
   {/if}
+  <div class="diffs">
+    {#if pickedSchedules.length === 1 && bestSchedule && pickedSchedules[0] !== bestSchedule}
+      <div>
+        <b>#1 ({pickedSchedules[0].score}) vs ⭐ best:</b>
+        {diffText(bestSchedule, pickedSchedules[0])}
+      </div>
+    {/if}
+    {#each pickedSchedules.slice(1) as other, k (other.id)}
+      <div>
+        <b>#{k + 2} ({other.score}) vs #1:</b>
+        {diffText(pickedSchedules[0], other)}
+      </div>
+    {/each}
+  </div>
   {#if lastChecked}
     <Bar>
       <span>
@@ -314,7 +362,7 @@
           </Checkbox>
           <br />{schedule.alg}
         </th>
-        <td>
+        <td title={diffText(bestSchedule, schedule) && `vs ⭐: ${diffText(bestSchedule, schedule)}`}>
           {#if schedule == bestSchedule}
             {bestLabel}
           {:else}
@@ -324,7 +372,7 @@
           {/if}
         </td>
         {#each scheduleView as other, j}
-          <td>
+          <td title={i === j ? "" : `${labels[i]} vs ${labels[j]}: ${diffText(other, schedule)}`}>
             {#if i === j}
               -
             {:else}
@@ -381,6 +429,13 @@
 {/if}
 
 <style>
+  .diffs {
+    font-size: 12px;
+    margin: 0.25em 0 0.5em;
+  }
+  .diffs > div {
+    margin-bottom: 0.25em;
+  }
   .compare-result {
     font-size: 12px;
     margin: 0.25em 0 0.5em;
