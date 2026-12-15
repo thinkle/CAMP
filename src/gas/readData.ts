@@ -274,14 +274,20 @@ export function readData(keepEmpty = false): PreferenceData {
       colIndex += 2; // Move to the next preference pair
     }
 
-    if (overrideValue) {
+    if (overrideValue && validActivities.has(overrideValue)) {
+      // Placed by hand: keep their real preferences (so scores are real) and
+      // pin them; every search treats the pin as a hard rule.
       manuallyPlaced.add(identifierValue);
       studentPreferences.push({
         identifier: identifierValue,
-        activity: [{ activity: overrideValue, weight: 1000 }],
+        activity: activityPrefs,
         peer: peerPrefs,
+        fixed: overrideValue,
       });
     } else {
+      if (overrideValue) {
+        warn(`readData: override "${overrideValue}" for ${identifierValue} is not an activity; ignored.`);
+      }
       studentPreferences.push({
         identifier: identifierValue,
         activity: activityPrefs,
@@ -430,6 +436,13 @@ export function readData(keepEmpty = false): PreferenceData {
     });
     studentPreferences = applied.students;
     applied.warnings.forEach((w) => warn(w));
+    // A hand placement beats a group's "never" for that activity: score it as
+    // neutral rather than as a forbidden placement.
+    for (const s of studentPreferences) {
+      if (!s.fixed) continue;
+      const pref = s.activity.find((a) => a.activity === s.fixed);
+      if (pref && Number(pref.weight) <= -10000) pref.weight = 0;
+    }
   } else if (groupPreferences.length) {
     warn(
       "Group Preferences are ignored in peer-only mode (there are no activity preferences)."

@@ -15,6 +15,10 @@ export type StudentPreferences = {
   identifier: string;
   activity: ActivityPreference[];
   peer: PeerPreference[];
+  /** Placed by hand (the Preferences "override" column): the student must be
+   * in this activity. Scored by their real preferences; any schedule that
+   * puts them elsewhere takes FIXED_PLACEMENT_PENALTY. */
+  fixed?: string;
 };
 export type Activity = {
   activity: string;

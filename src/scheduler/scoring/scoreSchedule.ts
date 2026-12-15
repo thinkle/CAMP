@@ -64,6 +64,10 @@ export type ScheduleScoreBreakdown = {
   closedActivityCount?: number;
 };
 
+/** Taken once per hand-placed student who isn't where they were placed. Big
+ * enough that no search ever trades it for anything else. */
+export const FIXED_PLACEMENT_PENALTY = 100000;
+
 export const scoreScheduleWithBreakdown = (
   schedule: Schedule,
   studentPreferences: StudentPreferences[],
@@ -96,6 +100,7 @@ export const scoreScheduleWithBreakdown = (
 
   const baseScores = new Map<string, number>();
   const scoredStudents = new Set<string>();
+  const placedIn = new Map<string, string>();
 
   // Calculate base scores (activity + peer)
   for (let { student, activity } of schedule) {
@@ -103,6 +108,7 @@ export const scoreScheduleWithBreakdown = (
     if (!prefs) continue;
 
     const state = matchState.get(student);
+    if (!placedIn.has(student)) placedIn.set(student, activity);
     let individualScore = perStudentScores.get(student) || 0;
 
     // Activity score
@@ -150,6 +156,11 @@ export const scoreScheduleWithBreakdown = (
       }
       if (peerMatches === 0 && scoringOptions.noPeerPenalty) {
         score -= scoringOptions.noPeerPenalty;
+      }
+      const fixed = preferencesMap.get(studentId)?.fixed;
+      const at = placedIn.get(studentId);
+      if (fixed && at !== undefined && at !== fixed) {
+        score -= FIXED_PLACEMENT_PENALTY;
       }
       perStudentScores.set(studentId, score);
     }

@@ -4,7 +4,7 @@ import type {
   ScoringOptions,
   StudentPreferences,
 } from "../../types";
-import { scoreScheduleWithBreakdown } from "./scoreSchedule";
+import { FIXED_PLACEMENT_PENALTY, scoreScheduleWithBreakdown } from "./scoreSchedule";
 
 /*
  * Side-by-side comparison of several schedules, for writing to a sheet.
@@ -147,6 +147,10 @@ export const explainSchedule = (
       base < scoring.lowScoreThreshold
     ) {
       parts.push(`below ${scoring.lowScoreThreshold} ${fmt(-scoring.lowScorePenalty)}`);
+    }
+    if (p.fixed && p.fixed === activity) parts.unshift("placed by hand");
+    if (p.fixed && p.fixed !== activity) {
+      parts.push(`placed by hand in ${shortActivity(p.fixed)} ${fmt(-FIXED_PLACEMENT_PENALTY)}`);
     }
     const filledForm = (ranks.get(student)?.size ?? 0) > 0;
     out.set(student, { activity, rank, friends, filledForm, why: parts.join(" · ") });

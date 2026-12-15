@@ -5,7 +5,11 @@ import type {
   ScoringOptions,
 } from "../../types";
 import { DEFAULT_SCORING_OPTIONS } from "../../types";
-import { scoreSchedule, validateSchedule } from "../scoring/scoreSchedule";
+import {
+  FIXED_PLACEMENT_PENALTY,
+  scoreSchedule,
+  validateSchedule,
+} from "../scoring/scoreSchedule";
 
 /*
  * Ejection-chain improver.
@@ -117,6 +121,11 @@ export const improveWithChains = (
     peers.push(list);
   }
   for (let s = 0; s < n; s++) for (const { q } of peers[s]) rev[q].push(s);
+  // Hand-placed students: index of the activity they must be in, or -1.
+  const fixedAt = names.map((name) => {
+    const f = prefByName.get(name)!.fixed;
+    return f === undefined ? -1 : actIndex.get(f) ?? -1;
+  });
 
   // ---- Incremental scoring (mirrors scoreScheduleWithBreakdown) ----
   const studentScore = (s: number): number => {
@@ -141,6 +150,7 @@ export const improveWithChains = (
     ) {
       score -= scoringOptions.lowScorePenalty;
     }
+    if (fixedAt[s] >= 0 && a !== fixedAt[s]) score -= FIXED_PLACEMENT_PENALTY;
     return score;
   };
   const closedPenalty = (a: number, c: number) =>

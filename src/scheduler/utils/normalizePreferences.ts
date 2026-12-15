@@ -24,6 +24,7 @@ const cloneStudentPreferences = (
       peer: peerPref.peer,
       weight: peerPref.weight,
     })),
+    ...(pref.fixed ? { fixed: pref.fixed } : {}),
   }));
 };
 

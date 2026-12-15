@@ -145,8 +145,11 @@ export const buildModel = (
   const x: Int32Array[] = [];
   for (let s = 0; s < n; s++) {
     const row = new Int32Array(nActs).fill(-1);
+    // Hand-placed students get only their one placement: a hard rule.
+    const fixedA = students[s].fixed === undefined ? undefined : actIndex.get(students[s].fixed!);
     for (let a = 0; a < nActs; a++) {
-      if (baseWeight(s, a) <= forbidBelow) continue;
+      if (fixedA !== undefined && a !== fixedA) continue;
+      if (fixedA === undefined && baseWeight(s, a) <= forbidBelow) continue;
       row[a] = addCol(0, 1, placementValue(s, a), true);
     }
     x.push(row);
