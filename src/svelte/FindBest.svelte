@@ -129,15 +129,15 @@
 
   const describe = (status: string, usedForbidden?: boolean) => {
     const extra = usedForbidden
-      ? " Some students had to go to an activity marked as off-limits for them; no schedule works without that."
+      ? " Some students had to go somewhere marked off-limits for them."
       : "";
     switch (status) {
       case "optimal":
-        return `This is the best possible schedule for these weights (proven, ${fmtTime(seconds)}).${extra}`;
+        return `Proven best (${fmtTime(seconds)}).${extra}`;
       case "timeLimit":
         return `Time ran out. ${gapText()}${extra}`;
       case "infeasible":
-        return "No valid schedule exists with these rules (sizes, minimums, and must-run / can't-run choices can't all be met).";
+        return "No valid schedule fits these sizes, minimums and rules.";
       default:
         return `Solver finished (${status}). ${gapText()}${extra}`;
     }
@@ -145,14 +145,14 @@
 
   const gapText = () =>
     best !== undefined && bound !== undefined
-      ? `Best found ${best}; no schedule can score above ${Math.floor(bound + 1e-6)}.`
+      ? `Best ${best}, ceiling ${Math.floor(bound + 1e-6)}.`
       : "";
 
   const stop = () => {
     finish();
     outcome = found
-      ? `Stopped. Kept the best schedule found (${found.score}). ${gapText()}`
-      : "Stopped before the solver found a schedule.";
+      ? `Stopped. ${gapText()}`
+      : "Stopped before finding a schedule.";
   };
 
   const write = async () => {
@@ -162,7 +162,7 @@
     writeResult = "";
     try {
       await onWrite(target);
-      writeResult = `Wrote schedule with score ${target.score}.`;
+      writeResult = `Wrote ${target.score}.`;
     } catch (e) {
       error = `Could not write the schedule: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
@@ -179,10 +179,8 @@
 <section class="find-best">
   <h3>Find the best schedule</h3>
   <p class="hint">
-    Works out the highest-scoring valid schedule for the current weights, and
-    proves nothing beats it. Change weights or the rules below and run it again
-    to see what that choice costs. It runs until it proves the best, or until
-    you press Stop (it keeps the best schedule found so far).
+    Find a provably highest-scoring schedule using Integer Programming. Runs
+    until it proves the best or is stopped.
   </p>
 
   <div class="controls">

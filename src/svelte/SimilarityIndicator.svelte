@@ -5,6 +5,8 @@
     assignmentSimilarity: 0,
     cohortSimilarity: 0,
   };
+  /** Optional one-line "what's different" text for the tooltip. */
+  export let difference = "";
 </script>
 
 <Tooltip>
@@ -27,10 +29,16 @@
     <div>
       Cohort Similarity: {Math.round(similarity.cohortSimilarity * 100)}%
     </div>
+    {#if difference}<div class="difference">{difference}</div>{/if}
   </div></Tooltip
 >
 
 <style>
+  .difference {
+    margin-top: 0.25em;
+    max-width: 16em;
+    white-space: normal;
+  }
   .similarity {
     width: 2em;
     height: 2em;

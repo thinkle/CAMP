@@ -222,9 +222,9 @@
           schedule: s.schedule,
         })),
       );
-      compareResult = `Wrote ${picked.length} schedules to "${r.sheetName}": ${r.differing} of ${r.students} students differ (listed first).`;
+      compareResult = `Wrote ${picked.length} schedules; ${r.differing} students differ.`;
     } catch (e) {
-      compareResult = `Could not write the comparison: ${e instanceof Error ? e.message : String(e)}`;
+      compareResult = `Compare failed: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
       comparing = false;
     }
@@ -322,7 +322,7 @@
           <div class="row-head">
           <button
             class="expander"
-            title="Details and actions for this schedule"
+            aria-label="Details and actions"
             aria-expanded={expanded === schedule.id}
             on:click={() => (expanded = expanded === schedule.id ? null : schedule.id)}
             >{expanded === schedule.id ? "▾" : "▸"}</button
@@ -338,21 +338,25 @@
           </div>
           <div class="alg">{schedule.alg}</div>
         </th>
-        <td title={diffText(bestSchedule, schedule) && `vs ⭐: ${diffText(bestSchedule, schedule)}`}>
+        <td>
           {#if schedule == bestSchedule}
             {bestLabel}
           {:else}
             <SimilarityIndicator
               similarity={cachingCompare(schedule, bestSchedule)}
+              difference={`vs ⭐: ${diffText(bestSchedule, schedule)}`}
             />
           {/if}
         </td>
         {#each scheduleView as other, j}
-          <td title={i === j ? "" : `${labels[i]} vs ${labels[j]}: ${diffText(other, schedule)}`}>
+          <td>
             {#if i === j}
               -
             {:else}
-              <SimilarityIndicator similarity={differenceGrid[i][j]} />
+              <SimilarityIndicator
+                similarity={differenceGrid[i][j]}
+                difference={`${labels[i]} vs ${labels[j]}: ${diffText(other, schedule)}`}
+              />
             {/if}
           </td>
         {/each}
@@ -365,21 +369,20 @@
               <Button on:click={() => onWrite(schedule)}>Write to Sheet</Button>
             </div>
             {#if schedule === bestSchedule || !bestSchedule}
-              <div class="muted">This is the best schedule so far.</div>
+              <div class="muted">Best so far.</div>
             {:else}
               {@const d = detailsVsBest(schedule)}
               {#if d}
                 <div>
                   <b>vs ⭐ best:</b>
-                  {d.scoreDelta > 0 ? "+" : ""}{d.scoreDelta} points ·
-                  {d.moved} students placed differently
+                  {d.scoreDelta > 0 ? "+" : ""}{d.scoreDelta} · {d.moved} moved
                 </div>
                 {#if d.sizes.length || d.counts.length}
                   <table class="diff-table">
                     <tr><th></th><th>⭐</th><th>this</th></tr>
                     {#each d.sizes as c}
                       <tr>
-                        <td title={c.activity}>{c.name}</td>
+                        <td>{c.name}</td>
                         <td class:closed={c.from === 0}>{c.from || "closed"}</td>
                         <td class:closed={c.to === 0}>{c.to || "closed"}</td>
                       </tr>
@@ -393,7 +396,7 @@
                     {/each}
                   </table>
                 {:else}
-                  <div class="muted">Same activity sizes and choice counts.</div>
+                  <div class="muted">Same sizes and choice counts.</div>
                 {/if}
               {/if}
             {/if}
@@ -484,10 +487,6 @@
   }
   .diff-table td:first-child {
     text-align: left;
-    max-width: 140px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .diff-table .closed {
     color: #888;
